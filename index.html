@@ -1,0 +1,1624 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PointBook Electrician Estimator</title>
+<meta name="description" content="Count electrical points room by room on site, estimate load and material, and send a priced report.">
+<meta name="theme-color" content="#0f1b2a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f1b2a'/%3E%3Cpath d='M36 8 16 36h14l-3 20 21-30H33z' fill='%23ffc21a'/%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* Plan: a phone-first working tool. Dark job bar on top, five tabs at thumb height, one column up to 980px.
+     Colour follows the wire code on site: blue = act, yellow = counted, green = earth and ok, red = live and danger.
+     Counts sit on yellow cable-marker tags in a condensed signage face; body text is set for reading in sunlight. */
+  --paper:#eef1f5; --card:#ffffff; --ink:#0f1b2a; --mute:#566475; --line:#d0d8e2;
+  --blue:#1657d9; --yellow:#ffc21a; --green:#0f7a55; --red:#cf2f17; --amber:#8f4c00;
+  --blue-soft:#e4ecfc; --yellow-soft:#fff4cc; --on-blue:#ffffff; --on-yellow:#1f1700;
+  --bar:#0f1b2a; --on-bar:#ffffff;
+  --c-sheet:#1657d9; --c-switch:#cf2f17; --c-light:#d99a00; --c-db:#0f1b2a; --c-wire:#0f7a55; --c-pipe:#7b8794; --c-lv:#7a3fd1; --c-hw:#a4622a;
+  --display:"Big Shoulders Display","Big Shoulders","Arial Narrow","Roboto Condensed","Helvetica Neue",Arial,sans-serif;
+  --body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --urdu:"Noto Naskh Arabic","Segoe UI",Tahoma,"Geeza Pro",sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --paper:#0b121a; --card:#141e2a; --ink:#e9eef5; --mute:#9aa8b9; --line:#2b3a4b;
+    --blue:#7dabff; --yellow:#ffc21a; --green:#49cb99; --red:#ff806c; --amber:#f2ae55;
+    --blue-soft:#1a2942; --yellow-soft:#3a3010; --on-blue:#07132a; --on-yellow:#1f1700;
+    --bar:#060b11; --on-bar:#ffffff;
+    --c-sheet:#7dabff; --c-switch:#ff806c; --c-light:#ffc21a; --c-db:#c5d0dd; --c-wire:#49cb99; --c-pipe:#8794a3; --c-lv:#b08cf2; --c-hw:#d39a66;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --paper:#0b121a; --card:#141e2a; --ink:#e9eef5; --mute:#9aa8b9; --line:#2b3a4b;
+  --blue:#7dabff; --yellow:#ffc21a; --green:#49cb99; --red:#ff806c; --amber:#f2ae55;
+  --blue-soft:#1a2942; --yellow-soft:#3a3010; --on-blue:#07132a; --on-yellow:#1f1700;
+  --bar:#060b11; --on-bar:#ffffff;
+  --c-sheet:#7dabff; --c-switch:#ff806c; --c-light:#ffc21a; --c-db:#c5d0dd; --c-wire:#49cb99; --c-pipe:#8794a3; --c-lv:#b08cf2; --c-hw:#d39a66;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 16px/1.45 var(--body);-webkit-tap-highlight-color:transparent}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+h1,h2,h3{font-family:var(--display);font-weight:800;margin:0;line-height:1.05;letter-spacing:.015em;text-wrap:balance}
+h1{font-size:34px;text-transform:uppercase}
+h2{font-size:26px;text-transform:uppercase}
+h3{font-size:21px;font-weight:700}
+p{margin:0}
+.mute{color:var(--mute)} .small{font-size:14px}
+.stack{display:grid;gap:14px;min-width:0}
+.stack>*{min-width:0}
+.row{display:flex;gap:8px;align-items:center} .wrap{flex-wrap:wrap} .between{justify-content:space-between}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* top bar */
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--bar);color:var(--on-bar);
+  padding:calc(8px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 8px max(16px,env(safe-area-inset-left))}
+.brand{display:flex;align-items:center;gap:10px;background:none;border:0;color:inherit;padding:2px 0;text-align:left;min-width:0}
+.mark{width:38px;height:38px;border-radius:8px;background:var(--yellow);display:grid;place-items:center;flex:none}
+.mark svg{width:22px;height:22px;fill:var(--on-yellow)}
+.brand-txt{display:grid;min-width:0}
+.brand-txt b{font:800 22px/1 var(--display);letter-spacing:.04em;text-transform:uppercase}
+.brand-txt small{font-size:13px;opacity:.82;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:62vw}
+.iconbtn{width:44px;height:44px;border-radius:8px;border:1px solid rgba(255,255,255,.28);background:transparent;color:inherit;display:grid;place-items:center;flex:none}
+
+main{max-width:980px;margin:0 auto;padding:18px 16px calc(100px + env(safe-area-inset-bottom))}
+
+/* bottom tabs */
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;display:grid;grid-template-columns:repeat(5,1fr);background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabs button{border:0;border-top:4px solid transparent;background:none;color:var(--mute);min-height:60px;display:grid;justify-items:center;align-content:center;gap:3px;
+  font:700 14px/1 var(--display);letter-spacing:.07em;text-transform:uppercase}
+.tabs button[aria-current="page"]{color:var(--blue);border-top-color:var(--blue)}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 15px;border-radius:8px;border:1.5px solid var(--line);background:var(--card);
+  color:var(--ink);font-weight:700;font-size:15.5px;text-decoration:none;white-space:nowrap}
+.btn.primary{background:var(--blue);border-color:var(--blue);color:var(--on-blue)}
+.btn.dark{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.btn.danger{color:var(--red)}
+.btn.block{width:100%}
+.btn.big{min-width:56px;min-height:56px;font:800 28px/1 var(--display)}
+.btn[disabled]{opacity:.55;cursor:default}
+
+/* cards and notes */
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.note{border-left:5px solid var(--blue);background:var(--blue-soft);padding:10px 12px;border-radius:0 8px 8px 0;font-size:15px}
+.note.warn{border-color:var(--amber);background:var(--yellow-soft)}
+.note.ok{border-color:var(--green)}
+.tag{display:inline-block;font:700 13px/1 var(--display);letter-spacing:.08em;text-transform:uppercase;padding:5px 8px;border-radius:4px;background:var(--yellow);color:var(--on-yellow);flex:none}
+
+/* jobs */
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;counter-reset:s}
+.steps li{counter-increment:s;display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:start;border-top:3px solid var(--ink);padding-top:8px}
+.steps li::before{content:counter(s);grid-row:span 2;font:800 34px/.9 var(--display);color:var(--blue)}
+.steps b{font-size:16px} .steps span{grid-column:2;color:var(--mute);font-size:14.5px}
+.job{display:grid;gap:12px}
+.job-head{display:flex;justify-content:space-between;gap:10px;align-items:start}
+.stats{display:flex;gap:22px;flex-wrap:wrap}
+.stat b{display:block;font:800 30px/1 var(--display);font-variant-numeric:tabular-nums}
+.stat span{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
+
+/* survey */
+.rooms,.pills,.cats{display:flex;gap:8px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:thin}
+.chip{flex:none;min-height:42px;padding:0 12px;border-radius:21px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px}
+.chip b{font:800 16px/1 var(--display);background:var(--paper);border-radius:4px;padding:4px 6px;font-variant-numeric:tabular-nums}
+.chip.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.chip.on b{background:var(--yellow);color:var(--on-yellow)}
+.chip.add{border-style:dashed;color:var(--blue)}
+.roombar{display:flex;justify-content:space-between;align-items:end;gap:10px;flex-wrap:wrap}
+.pill{flex:none;border:1px solid var(--yellow);background:var(--yellow-soft);color:var(--ink);border-radius:6px;min-height:36px;padding:0 9px;font-size:14px;display:flex;gap:7px;align-items:center}
+.pill b{font:800 18px/1 var(--display);font-variant-numeric:tabular-nums}
+.cat{flex:none;min-height:38px;padding:0 11px;border-radius:6px;border:1px solid var(--line);border-bottom:4px solid var(--cat,var(--line));background:var(--card);
+  font:700 15px/1 var(--display);letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.cat.on{color:var(--ink);background:var(--blue-soft);border-color:var(--blue);border-bottom-color:var(--cat,var(--blue))}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:10px}
+.tile{position:relative;min-height:96px;background:var(--card);border:1.5px solid var(--line);border-left:6px solid var(--cat);border-radius:8px;overflow:hidden}
+.tile-main{position:absolute;inset:0;border:0;background:none;text-align:left;padding:10px 56px 10px 10px;display:grid;align-content:start;gap:1px}
+.t-name{font-weight:700;font-size:15.5px;line-height:1.2}
+.t-ur{font-family:var(--urdu);font-size:14px;color:var(--mute);line-height:1.6;text-align:left}
+.t-unit{font-size:12px;color:var(--mute)}
+.cnt{position:absolute;z-index:1;top:8px;right:8px;min-width:42px;height:42px;padding:0 5px;border-radius:5px;border:1.5px dashed var(--line);background:transparent;color:var(--mute);
+  font:800 24px/1 var(--display);font-variant-numeric:tabular-nums}
+.minus{position:absolute;z-index:1;right:8px;bottom:8px;width:42px;height:34px;border-radius:5px;border:1.5px solid var(--line);background:var(--card);font:800 22px/1 var(--display);display:none}
+.tile.on{border-color:var(--yellow);border-left-color:var(--cat);background:var(--yellow-soft)}
+.tile.on .cnt{background:var(--yellow);color:var(--on-yellow);border:1.5px solid var(--yellow)}
+.tile.on .minus{display:block}
+.tile.pop .cnt{animation:pop .16s ease-out}
+@keyframes pop{from{transform:scale(1.25)}to{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.tile.pop .cnt{animation:none}}
+.roomgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.roomgrid .btn{white-space:normal;text-align:center;line-height:1.15}
+
+/* forms */
+.fld{display:grid;gap:4px;font-size:13.5px;font-weight:700;color:var(--mute)}
+.fld input,.fld select,.fld textarea,.in{font-weight:400;font-size:16px;color:var(--ink);background:var(--card);border:1.5px solid var(--line);border-radius:8px;min-height:44px;padding:8px 10px;width:100%}
+textarea.in,.fld textarea{min-height:96px;resize:vertical;line-height:1.4}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.check{display:flex;gap:10px;align-items:center;min-height:44px}
+.check input{width:22px;height:22px;accent-color:var(--blue);flex:none}
+.seg{display:inline-flex;border:1.5px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card)}
+.seg button{border:0;background:none;min-height:40px;padding:0 12px;font-weight:700;font-size:14.5px;color:var(--mute)}
+.seg button.on{background:var(--ink);color:var(--paper)}
+
+/* numbers */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px}
+.kpi{background:var(--card);border:1px solid var(--line);border-top:4px solid var(--k,var(--ink));border-radius:6px;padding:10px}
+.kpi b{display:block;font:800 28px/1.05 var(--display);font-variant-numeric:tabular-nums}
+.kpi span{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
+.tblw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{font:700 13px/1.2 var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--mute);text-align:left;padding:6px 8px;border-bottom:2px solid var(--ink);white-space:nowrap}
+td{padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.catrow td{font:800 16px/1 var(--display);letter-spacing:.07em;text-transform:uppercase;background:var(--paper);border-left:6px solid var(--cat,var(--ink));padding-top:9px;padding-bottom:9px}
+input.rate{width:84px;text-align:right;font-variant-numeric:tabular-nums;border:1.5px solid var(--line);border-radius:6px;padding:5px 7px;background:var(--card);min-height:36px}
+.sugrow{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.sugrow:last-child{border-bottom:0}
+.sugrow .q{font:800 20px/1 var(--display);font-variant-numeric:tabular-nums}
+ul.plain{margin:0;padding-left:18px;display:grid;gap:4px}
+
+/* report sheet */
+.paper{background:var(--card);border:1px solid var(--line);border-radius:3px;padding:18px 12px;display:grid;gap:18px}
+.paper>*{min-width:0}
+.rhead{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;border-bottom:4px solid var(--ink);padding-bottom:12px}
+.rhead h2{font-size:32px}
+.rmeta{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 18px;font-size:15px}
+.rmeta span{display:block;color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+.totals{margin-left:auto;width:min(380px,100%);display:grid;gap:5px;font-variant-numeric:tabular-nums}
+.totals div{display:flex;justify-content:space-between;gap:12px}
+.totals .grand{border-top:4px solid var(--ink);padding-top:7px;font:800 28px/1.1 var(--display)}
+.sign{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;margin-top:18px;font-size:13px;color:var(--mute)}
+.sign span{border-top:1px solid var(--mute);padding-top:4px;min-width:160px}
+
+/* sheet (dialog) and toast */
+.sheet{position:fixed;inset:0;z-index:50;background:rgba(6,11,17,.55);display:flex;align-items:flex-end;justify-content:center}
+.sheet[hidden],.toast[hidden]{display:none}
+.sheet-card{background:var(--card);color:var(--ink);width:min(640px,100%);max-height:90%;overflow:auto;border-radius:16px 16px 0 0;padding:18px 16px calc(20px + env(safe-area-inset-bottom));display:grid;gap:12px}
+.sheet-card>*{min-width:0}
+.sheet-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.qtyrow{display:grid;grid-template-columns:56px 1fr 56px;gap:8px}
+.qtyrow input{text-align:center;font:800 34px/1 var(--display);border:1.5px solid var(--line);border-radius:8px;background:var(--card);min-height:56px;width:100%}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom));z-index:60;background:var(--bar);color:var(--on-bar);padding:11px 14px;border-radius:8px;
+  max-width:calc(100% - 32px);font-size:15px;box-shadow:0 6px 24px rgba(0,0,0,.3)}
+
+@media (min-width:700px){ h1{font-size:44px} .paper{padding:32px} .sheet{align-items:center} .sheet-card{border-radius:14px} }
+@media (max-width:480px){ .paper input.rate{width:72px} .paper td,.paper th{padding-left:4px;padding-right:4px} }
+@media print{
+  :root:root:root{--paper:#fff;--card:#fff;--ink:#000;--mute:#444;--line:#bbb;--blue:#000;--yellow:#fff;--yellow-soft:#fff;--blue-soft:#fff;--c-db:#000;color-scheme:light}
+  .top,.tabs,.noprint,.sheet,.toast{display:none!important}
+  main{padding:0;max-width:none}
+  .paper{border:0;padding:0}
+  input.rate{border:0;padding:0;min-height:0;width:80px}
+  input.rate::placeholder{color:transparent}
+  tr{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <button type="button" class="brand" data-act="tab" data-tab="jobs" aria-label="All jobs">
+    <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13.5 2 5 13.5h5.5L9.5 22 19 10h-6z"/></svg></span>
+    <span class="brand-txt"><b>PointBook</b><small id="jobName">No job open</small></span>
+  </button>
+  <button type="button" class="iconbtn" data-act="settings" aria-label="Settings">
+    <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></svg>
+  </button>
+</header>
+<main id="view"></main>
+<nav class="tabs" aria-label="Sections">
+  <button type="button" data-act="tab" data-tab="jobs"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h6l2 2h8v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/></svg><span>Jobs</span></button>
+  <button type="button" data-act="tab" data-tab="survey"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><path d="M16.5 13.5v6M13.5 16.5h6"/></svg><span>Survey</span></button>
+  <button type="button" data-act="tab" data-tab="estimate"><svg class="i" viewBox="0 0 24 24"><path d="M13 3 5 13h6l-1 8 8-10h-6z"/></svg><span>Estimate</span></button>
+  <button type="button" data-act="tab" data-tab="report"><svg class="i" viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/></svg><span>Report</span></button>
+  <button type="button" data-act="tab" data-tab="rates"><svg class="i" viewBox="0 0 24 24"><path d="M4 12V5h7l9 9-7 7z"/><circle cx="8.5" cy="8.5" r="1.3"/></svg><span>Rates</span></button>
+</nav>
+<div id="sheet" class="sheet" hidden><div class="sheet-card" id="sheetCard" role="dialog" aria-modal="true" aria-label="Dialog"></div></div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script>
+'use strict';
+/* =====================================================================
+   PointBook
+   Part 1 of 2: catalog and calculation rules.
+   Nothing in this part touches the page, so the numbers can be tuned
+   and tested on their own.
+   ===================================================================== */
+
+/* ---- Thumb rules. Change these to match how you work. ---- */
+const RULES = {
+  lightsPerCircuit: 12,   // light + fan points on one lighting breaker
+  plugsPerCircuit: 10,    // light plugs on one plug breaker
+  mLight: 9,              // metres of 3/.029 for each light or fan point
+  mPlug: 14,              // metres of 7/.029 for each plug location
+  mHeavy: 30,             // metres of 7/.036 for each AC, power, geyser or motor point
+  mEarthPlug: 5,          // metres of earth wire for each plug location
+  mEarthHeavy: 15,        // metres of earth wire for each AC or power point
+  mPipe: 3.5,             // metres of conduit for each point (new construction)
+  coil: 90,               // metres in one coil
+  pipeLen: 3.05,          // one 10 ft pipe length in metres
+  lightsPerJbox: 4,       // light points served by one junction box
+  spare: 1.08,            // spare ways on the comb busbar
+  threePhaseAboveKw: 5,   // supply companies normally ask for three-phase above this
+  volts1: 230, volts3: 400,
+  mainSizes: [32, 40, 50, 63, 80, 100, 125, 160, 200]
+};
+
+const CATS = [
+  { id: 'sheet',  name: 'Sheets',                ur: 'شیٹس' },
+  { id: 'switch', name: 'Switches and plugs',    ur: 'سوئچ اور پلگ' },
+  { id: 'light',  name: 'Lights and fans',       ur: 'لائٹس اور پنکھے' },
+  { id: 'db',     name: 'DB and breakers',       ur: 'ڈی بی اور بریکر' },
+  { id: 'wire',   name: 'Wire and cable',        ur: 'تار اور کیبل' },
+  { id: 'pipe',   name: 'Pipe and boxes',        ur: 'پائپ اور ڈبے' },
+  { id: 'lv',     name: 'Bell, intercom, data',  ur: 'بیل، انٹرکام' },
+  { id: 'hw',     name: 'Hardware',              ur: 'ہارڈویئر' }
+];
+
+const UNIT = { pc: 'pcs', coil: 'coil', m: 'm', length: 'lengths', way: 'ways', box: 'box', roll: 'roll', packet: 'packet', tin: 'tin', set: 'set' };
+
+/* Sheets: switches + sockets on one plate. */
+const SHEETS = [
+  { id: 's1g',  label: 'one gang',   sw: 1,  sock: 0, ur: 'ون گینگ' },
+  { id: 's2g',  label: 'two gang',   sw: 2,  sock: 0, ur: 'ٹو گینگ' },
+  { id: 's3g',  label: 'three gang', sw: 3,  sock: 0, ur: 'تھری گینگ' },
+  { id: 's4g',  label: 'four gang',  sw: 4,  sock: 0, ur: 'فور گینگ' },
+  { id: 's6g',  label: 'six gang',   sw: 6,  sock: 0, ur: 'سکس گینگ' },
+  { id: 's21',  label: '2+1',  sw: 2,  sock: 1 },
+  { id: 's22',  label: '2+2',  sw: 2,  sock: 2 },
+  { id: 's41',  label: '4+1',  sw: 4,  sock: 1 },
+  { id: 's42',  label: '4+2',  sw: 4,  sock: 2 },
+  { id: 's62',  label: '6+2',  sw: 6,  sock: 2 },
+  { id: 's82',  label: '8+2',  sw: 8,  sock: 2 },
+  { id: 's102', label: '10+2', sw: 10, sock: 2 },
+  { id: 's122', label: '12+2', sw: 12, sock: 2 }
+];
+
+/* id, name, Urdu name, category, unit, watts each, counts as a point, kind, other names people use */
+const BASE = [
+  ['lplug',   'Light plug',                 'لائٹ پلگ',        'switch', 'pc', 100, 1, 'plug',  'light socket|light plug socket|5a socket'],
+  ['pplug',   'Power plug',                 'پاور پلگ',        'switch', 'pc', 1000, 1, 'heavy', 'power socket|power plug socket|15a socket'],
+  ['sw2w',    'Two-way switch',             'ٹو وے سوئچ',      'switch', 'pc', 0, 0, '',       'two way switch|2 way switch|two way'],
+  ['swac',    'AC switch',                  'اے سی سوئچ',      'switch', 'pc', 1800, 1, 'heavy', 'ac point|ac dp switch|air conditioner switch|a/c switch'],
+  ['dimmer',  'Dimmer',                     'ڈمر',             'switch', 'pc', 0, 0, '',       'fan dimmer|regulator|fan regulator'],
+  ['swgey',   'Geyser switch (DP)',         'گیزر سوئچ',       'switch', 'pc', 3000, 1, 'heavy', 'geyser point|geyser|water heater'],
+  ['swmotor', 'Motor or pump switch',       'موٹر سوئچ',       'switch', 'pc', 750, 1, 'heavy', 'motor switch|pump switch|motor point|water pump|motor'],
+  ['sw1w',    'One-way switch (loose)',     'ون وے سوئچ',      'switch', 'pc', 0, 0, '',       'one way switch|1 way switch|switch'],
+  ['usb',     'USB charger socket',         'یو ایس بی ساکٹ',  'switch', 'pc', 10, 0, '',      'usb socket|usb'],
+
+  ['clight',    'Ceiling light',            'سیلنگ لائٹ',      'light', 'pc', 12, 1, 'light', 'downlight|smd light|led light|light point|ceiling light point'],
+  ['holder',    'Holder',                   'ہولڈر',           'light', 'pc', 15, 1, 'light', 'bulb holder|bulb point|bulb'],
+  ['bedlight',  'Bed light',                'بیڈ لائٹ',        'light', 'pc', 7, 1, 'light',  'bedside light|bed side light'],
+  ['crose',     'Ceiling rose (fan point)', 'سیلنگ روز',       'light', 'pc', 80, 1, 'fan',   'fan point|ceiling fan|fan|rose'],
+  ['walllight', 'Wall light',               'وال لائٹ',        'light', 'pc', 12, 1, 'light', 'bracket light|wall bracket|wall light point'],
+  ['tube',      'Tube light',               'ٹیوب لائٹ',       'light', 'pc', 20, 1, 'light', 'tubelight|led batten|rod light|batten'],
+  ['fanoos',    'Chandelier point',         'فانوس',           'light', 'pc', 60, 1, 'light', 'chandelier|fanoos|jhoomar|fanoos point'],
+  ['mirror',    'Mirror light',             'مرر لائٹ',        'light', 'pc', 10, 1, 'light', 'vanity light'],
+  ['gatelight', 'Gate or outdoor light',    'گیٹ لائٹ',        'light', 'pc', 20, 1, 'light', 'gate light|outdoor light|pillar light|garden light'],
+  ['exhaust',   'Exhaust fan',              'ایگزاسٹ فین',     'light', 'pc', 40, 1, 'fan',   'exhaust|exhaust fan point'],
+  ['wallfan',   'Bracket fan point',        'بریکٹ فین',       'light', 'pc', 60, 1, 'fan',   'bracket fan|wall fan'],
+  ['strip',     'LED strip or cove light',  'ایل ای ڈی اسٹرپ', 'light', 'm',  10, 0, 'light', 'led strip|strip light|cove light|profile light'],
+
+  ['brsp',   'Single breaker (SP)',         'سنگل بریکر',          'db', 'pc',  0, 0, '', 'single breaker|sp breaker|single pole breaker|mcb'],
+  ['brdp',   'Double-pole breaker (DP)',    'ڈبل پول بریکر',       'db', 'pc',  0, 0, '', 'double breaker|dp breaker|double pole breaker|2 pole breaker'],
+  ['brtp',   'Three-pole breaker (TP)',     'تھری پول بریکر',      'db', 'pc',  0, 0, '', 'three pole breaker|tp breaker|3 pole breaker'],
+  ['elcb2',  'Earth breaker 2-pole',        'ارتھ بریکر ٹو پول',   'db', 'pc',  0, 0, '', 'earth breaker two pole|elcb 2 pole|rccb 2 pole'],
+  ['elcb4',  'Earth breaker 4-pole',        'ارتھ بریکر فور پول',  'db', 'pc',  0, 0, '', 'earth breaker four pole|elcb 4 pole|rccb 4 pole'],
+  ['mccb',   'Main breaker (MCCB)',         'مین بریکر',           'db', 'pc',  0, 0, '', 'main breaker|mccb'],
+  ['kangi',  'Breaker kangi (comb busbar)', 'بریکر کنگھی',         'db', 'way', 0, 0, '', 'kangi|comb busbar|busbar'],
+  ['dbbox',  'DB box',                      'ڈی بی باکس',          'db', 'pc',  0, 0, '', 'db|distribution board|distribution box'],
+  ['chover', 'Changeover switch',           'چینج اوور',           'db', 'pc',  0, 0, '', 'changeover|change over'],
+
+  ['w329',    'Wire 3/.029 (about 1.5 mm²)', 'تار 3/29',   'wire', 'coil', 0, 0, '', '3/29|3/29 wire|1.5 mm wire|light wire'],
+  ['w729',    'Wire 7/.029 (about 2.5 mm²)', 'تار 7/29',   'wire', 'coil', 0, 0, '', '7/29|7/29 wire|2.5 mm wire|plug wire'],
+  ['w736',    'Wire 7/.036 (about 4 mm²)',   'تار 7/36',   'wire', 'coil', 0, 0, '', '7/36|7/36 wire|4 mm wire|ac wire'],
+  ['w744',    'Wire 7/.044 (about 6 mm²)',   'تار 7/44',   'wire', 'coil', 0, 0, '', '7/44|7/44 wire|6 mm wire'],
+  ['wearth',  'Earth wire (green)',          'ارتھ تار',   'wire', 'coil', 0, 0, '', 'earth wire|green wire|earthing wire'],
+  ['mc6',     'Main cable 6 mm² (7/.044)',   'مین کیبل 6',  'wire', 'm', 0, 0, '', 'main cable 6'],
+  ['mc10',    'Main cable 10 mm² (7/.052)',  'مین کیبل 10', 'wire', 'm', 0, 0, '', '7/52|main cable 10'],
+  ['mc16',    'Main cable 16 mm² (7/.064)',  'مین کیبل 16', 'wire', 'm', 0, 0, '', '7/64|main cable 16'],
+  ['mc25',    'Main cable 25 mm² (19/.052)', 'مین کیبل 25', 'wire', 'm', 0, 0, '', '19/52|main cable 25'],
+  ['mc35',    'Main cable 35 mm² (19/.064)', 'مین کیبل 35', 'wire', 'm', 0, 0, '', '19/64|main cable 35'],
+  ['coax',    'TV coaxial cable',            'ٹی وی کیبل',   'wire', 'm', 0, 0, '', 'coaxial|tv cable|dish cable'],
+  ['cat6',    'CAT6 network cable',          'نیٹ ورک کیبل', 'wire', 'm', 0, 0, '', 'cat6|cat 6|lan cable|network cable|internet cable'],
+  ['telwire', 'Intercom or telephone wire',  'انٹرکام تار',  'wire', 'm', 0, 0, '', 'intercom wire|telephone wire|bell wire'],
+
+  ['pipe34',   'PVC pipe 3/4 inch (10 ft)',  'پائپ پون انچ',   'pipe', 'length', 0, 0, '', 'pipe|pvc pipe|3/4 pipe|conduit'],
+  ['pipe1',    'PVC pipe 1 inch (10 ft)',    'پائپ ایک انچ',   'pipe', 'length', 0, 0, '', '1 inch pipe|pipe 1'],
+  ['duct',     'PVC duct (patti)',           'ڈکٹ پٹی',        'pipe', 'length', 0, 0, '', 'duct|patti|duct patti'],
+  ['flex',     'Flexible pipe',              'فلیکسیبل پائپ',  'pipe', 'roll',   0, 0, '', 'flexible'],
+  ['bend34',   'Pipe bend 3/4 inch',         'بینڈ',           'pipe', 'pc',     0, 0, '', 'bend'],
+  ['sock34',   'Pipe socket 3/4 inch',       'پائپ ساکٹ',      'pipe', 'pc',     0, 0, '', 'pipe socket|coupler'],
+  ['fanbox',   'Fan box',                    'فین باکس',       'pipe', 'pc',     0, 0, '', 'fan dabba'],
+  ['jbox',     'Junction box (round)',       'جنکشن ڈبہ',      'pipe', 'pc',     0, 0, '', 'round box|gol dabba|junction dabba'],
+  ['box1',     'Single box (3 inch)',        'سنگل ڈبہ',       'pipe', 'pc',     0, 0, '', 'single dabba|plug box'],
+  ['tikkiS',   'Small tikki',                'چھوٹی ٹکی',      'pipe', 'pc',     0, 0, '', 'choti tikki'],
+  ['tikkiL',   'Large tikki',                'بڑی ٹکی',        'pipe', 'pc',     0, 0, '', 'big tikki|bari tikki'],
+  ['solution', 'PVC solution',               'سلوشن',          'pipe', 'tin',    0, 0, '', 'solution'],
+
+  ['bell',     'Bell',                 'بیل',             'lv', 'pc', 0, 1, 'lv', 'door bell|doorbell|ghanti'],
+  ['bellpush', 'Bell push',            'بیل پش',          'lv', 'pc', 0, 0, '',   'bell switch|bell button'],
+  ['intercom', 'Intercom',             'انٹرکام',         'lv', 'pc', 0, 1, 'lv', ''],
+  ['tvpt',     'TV point',             'ٹی وی پوائنٹ',    'lv', 'pc', 0, 1, 'lv', 'tv socket|dish point'],
+  ['lanpt',    'Internet (LAN) point', 'انٹرنیٹ پوائنٹ',  'lv', 'pc', 0, 1, 'lv', 'internet point|lan point|network point|net point'],
+  ['telpt',    'Telephone point',      'ٹیلیفون پوائنٹ',  'lv', 'pc', 0, 1, 'lv', 'phone point'],
+  ['cctv',     'CCTV camera point',    'کیمرہ پوائنٹ',    'lv', 'pc', 0, 1, 'lv', 'camera point|cctv|camera'],
+
+  ['scr1',     'Screw 1 inch',               'پیچ 1 انچ',     'hw', 'box',    0, 0, '', 'screw 1'],
+  ['scr15',    'Screw 1.5 inch',             'پیچ ڈیڑھ انچ',  'hw', 'box',    0, 0, '', 'screw 1.5'],
+  ['scr25',    'Screw 2.5 inch',             'پیچ ڈھائی انچ', 'hw', 'box',    0, 0, '', 'screw 2.5'],
+  ['rawal',    'Rawal plug',                 'راول پلگ',      'hw', 'packet', 0, 0, '', 'rawl plug|gitti'],
+  ['tape',     'PVC tape',                   'ٹیپ',           'hw', 'roll',   0, 0, '', 'tape|insulation tape'],
+  ['fanhook',  'Fan hook',                   'فین ہک',        'hw', 'pc',     0, 0, '', 'hook'],
+  ['ctie',     'Cable tie',                  'کیبل ٹائی',     'hw', 'packet', 0, 0, '', 'zip tie'],
+  ['lug',      'Thimble or lug',             'تھمبل',         'hw', 'packet', 0, 0, '', 'thimble|lug|cable lug'],
+  ['earthset', 'Earthing set (rod and plate)', 'ارتھنگ سیٹ',  'hw', 'set',    0, 0, '', 'earthing|earthing set|earth rod|earthing rod']
+];
+
+/* Typical points in each kind of room. Used for "typical items" and the quick estimate. */
+const TEMPLATES = {
+  bedroom: { name: 'Bedroom',         items: { s82: 1, s22: 2, s21: 1, swac: 1, clight: 8, crose: 1, dimmer: 1, bedlight: 2, sw2w: 2 } },
+  master:  { name: 'Master bedroom',  items: { s82: 1, s22: 3, s21: 1, swac: 1, clight: 10, crose: 1, dimmer: 1, bedlight: 2, sw2w: 2, tvpt: 1 } },
+  bath:    { name: 'Bathroom',        items: { s41: 1, clight: 2, mirror: 1, exhaust: 1 } },
+  kitchen: { name: 'Kitchen',         items: { s62: 1, s22: 2, pplug: 2, lplug: 2, clight: 6, exhaust: 1 } },
+  lounge:  { name: 'TV lounge',       items: { s82: 2, s22: 3, swac: 1, clight: 14, crose: 2, dimmer: 2, sw2w: 2, tvpt: 1, lanpt: 1, fanoos: 1 } },
+  drawing: { name: 'Drawing room',    items: { s82: 1, s22: 2, swac: 1, clight: 12, crose: 2, dimmer: 2, walllight: 2, fanoos: 1 } },
+  dining:  { name: 'Dining',          items: { s62: 1, s22: 1, clight: 8, crose: 1, dimmer: 1, fanoos: 1 } },
+  lobby:   { name: 'Lobby or passage', items: { s4g: 1, clight: 4, sw2w: 2 } },
+  stairs:  { name: 'Stairs',          items: { s2g: 2, sw2w: 2, clight: 3, walllight: 1 } },
+  porch:   { name: 'Porch or garage', items: { s4g: 1, clight: 6, crose: 1, dimmer: 1, gatelight: 2, lplug: 1, bell: 1, bellpush: 1, intercom: 1 } },
+  outside: { name: 'Lawn or outside', items: { s2g: 1, gatelight: 4, lplug: 1 } },
+  store:   { name: 'Store',           items: { s21: 1, holder: 1 } },
+  laundry: { name: 'Laundry',         items: { s21: 1, pplug: 1, holder: 1 } },
+  servant: { name: 'Servant quarter', items: { s42: 1, holder: 2, crose: 1, dimmer: 1 } },
+  roof:    { name: 'Roof or terrace', items: { s2g: 1, holder: 2, lplug: 1, swmotor: 1 } },
+  general: { name: 'Whole house',     items: {} },
+  other:   { name: 'Other room',      items: {} }
+};
+
+let ITEMS = [], ITEM = {};
+const num = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+
+/* ---------- text matching (quick add, pasted lists, voice) ---------- */
+const NUMW = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10', twelve: '12' };
+const SYN = { sealing: 'ceiling', celing: 'ceiling', cieling: 'ceiling', dimer: 'dimmer', ticki: 'tikki', tiki: 'tikki', tikky: 'tikki', tickey: 'tikki',
+  kungi: 'kangi', kanghi: 'kangi', kangee: 'kangi', kanghee: 'kangi', swich: 'switch', swtich: 'switch', brekar: 'breaker', braker: 'breaker', breker: 'breaker',
+  wier: 'wire', lite: 'light', shet: 'sheet', rawl: 'rawal', plag: 'plug', holdar: 'holder', foor: '4' };
+const STOP = new Set(['inch', 'inches', 'pc', 'pcs', 'piece', 'pieces', 'nos', 'no', 'qty', 'of', 'the', 'a', 'an', 'with', 'ki', 'ka', 'ke', 'ko', 'wali', 'wala', 'wale',
+  'mein', 'me', 'ek', 'hai', 'hain', 'bhi', 'adad', 'mm', 'size', 'x', 'about', 'or', 'ft']);
+const UR_NUM = { 'ایک': 1, 'دو': 2, 'تین': 3, 'چار': 4, 'پانچ': 5, 'چھ': 6, 'سات': 7, 'آٹھ': 8, 'نو': 9, 'دس': 10, 'بارہ': 12, 'پندرہ': 15, 'بیس': 20 };
+const UNIT_WORD = /^(?:pcs?|pieces?|nos?|box|boxes|coils?|rolls?|packets?|pkt|m|meters?|metres?|ft|feet|lengths?|ways?|sets?|tins?|عدد)$/;
+
+function norm(s) {
+  return String(s).toLowerCase()
+    .replace(/(\d)\s*½/g, '$1.5').replace(/(\d)\s+1\/2\b/g, '$1.5').replace(/½/g, '0.5')
+    .replace(/(\d+)\s*\+\s*(\d+)/g, '$1+$2')
+    .replace(/(\d)\s*[\/\-]\s*\.?0?(\d\d)\b/g, '$1/$2')
+    .replace(/\bf(?:ou|oo|o)r\s+pol/g, '4 pol')
+    .replace(/inter\s+com/g, 'intercom')
+    .replace(/["”″']/g, ' ');
+}
+function toks(s) {
+  return norm(s).replace(/[^a-z0-9+./؀-ۿ\s]/g, ' ').split(/\s+/)
+    .map(t => t.replace(/^[.\/]+|[.\/]+$/g, '')).filter(Boolean)
+    .map(t => NUMW[t] || SYN[t] || t)
+    .map(t => t.replace(/(ch|x|sh)es$/, '$1'))
+    .map(t => (t.length > 4 && /[a-z]s$/.test(t) && !/ss$/.test(t)) ? t.slice(0, -1) : t)
+    .filter(t => !STOP.has(t));
+}
+
+function buildCatalog(custom) {
+  const ltr = t => t.replace(/(\d+\+\d+)/g, '\u200e$1\u200e');   // keeps "8+2" in order inside Urdu text
+  ITEMS = [];
+  SHEETS.forEach(s => ITEMS.push({ id: s.id, name: 'Sheet ' + s.label, ur: ltr('شیٹ ' + (s.ur || s.label)), cat: 'sheet', unit: 'pc',
+    w: s.sock * 100, pt: 0, kind: 'sheet', al: [s.label, s.label + ' sheet'] }));
+  BASE.forEach(a => ITEMS.push({ id: a[0], name: a[1], ur: a[2], cat: a[3], unit: a[4], w: a[5] || 0, pt: a[6] || 0, kind: a[7] || '',
+    al: (a[8] || '').split('|').filter(Boolean) }));
+  SHEETS.forEach(s => ITEMS.push({ id: 'bx_' + s.id, name: 'Box for ' + s.label + ' sheet', ur: ltr('ڈبہ ' + (s.ur || s.label)), cat: 'pipe', unit: 'pc',
+    w: 0, pt: 0, kind: 'box', al: [s.label + ' box', 'box ' + s.label, s.label + ' dabba'] }));
+  (custom || []).forEach(c => ITEMS.push(Object.assign({ ur: '', w: 0, pt: 0, kind: '', al: [] }, c, { custom: true })));
+  ITEM = {};
+  ITEMS.forEach(it => {
+    ITEM[it.id] = it;
+    it.sets = [it.name.replace(/\([^)]*\)/g, ' ')].concat(it.al || [], it.ur || []).filter(Boolean)
+      .map(s => new Set(toks(s))).filter(s => s.size);
+  });
+}
+
+function bestMatch(text) {
+  const Q = new Set(toks(text));
+  if (!Q.size) return null;
+  let best = null;
+  ITEMS.forEach(it => it.sets.forEach(set => {
+    let inter = 0; set.forEach(t => { if (Q.has(t)) inter++; });
+    if (!inter) return;
+    const score = inter / set.size + inter / Q.size;
+    if (!best || score > best.score) best = { item: it, score };
+  }));
+  return best && best.score >= 1.6 ? best : null;
+}
+
+/* Reads lines like "Sheet = 8+2 = x24", "ceiling light 12", "2 AC switch", "Bell = 2". */
+function parseLocal(text) {
+  let t = String(text || '')
+    .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+    .replace(/(^|[\s،,])(ایک|دو|تین|چار|پانچ|چھ|سات|آٹھ|نو|دس|بارہ|پندرہ|بیس)(?=[\s،,]|$)/g, (m, a, w) => a + UR_NUM[w]);
+  const U = '(?:pcs?|pieces?|nos?|box|boxes|coils?|rolls?|packets?|pkt|m|meters?|metres?|ft|feet|lengths?|ways?|sets?|tins?|عدد)';
+  const rx1 = new RegExp('(?:^|[\\s=:\\d])[x×*]\\s*(\\d+(?:\\.\\d+)?)\\s*' + U + '?\\s*$', 'i');
+  const rx2 = new RegExp('[=:]\\s*(\\d+(?:\\.\\d+)?)\\s*' + U + '?\\s*$', 'i');
+  const rx3 = new RegExp('\\s(\\d+(?:\\.\\d+)?)\\s*' + U + '?\\s*$', 'i');
+  const out = [], unclear = [];
+  t.split(/[\n,;،]+|\s+(?:and|aur|اور)\s+/i).forEach(raw => {
+    const line = norm(raw).trim();
+    if (!line) return;
+    let qty = null, rest = line, weak = false, m;
+    if ((m = line.match(rx1))) { qty = +m[1]; rest = line.slice(0, m.index + (/[\d]/.test(m[0][0]) ? 1 : 0)); }
+    else if ((m = line.match(rx2))) { qty = +m[1]; rest = line.slice(0, m.index); }
+    else if ((m = line.match(rx3))) { qty = +m[1]; rest = line.slice(0, m.index); weak = true; }
+    else if ((m = line.match(/^(\d+(?:\.\d+)?)\s*[x×*]?\s+/))) { qty = +m[1]; rest = line.slice(m[0].length); weak = true; }
+    const restToks = toks(rest.replace(/[=:]/g, ' '));
+    if (m && out.length && restToks.every(x => UNIT_WORD.test(x))) { out[out.length - 1].qty = qty; return; }
+    let hit = bestMatch(rest.replace(/[=:]/g, ' '));
+    if (weak || qty == null) {
+      const full = bestMatch(line.replace(/[=:]/g, ' '));
+      if (full && (!hit || full.score > hit.score)) { hit = full; qty = 1; }
+    }
+    if (qty == null) qty = 1;
+    if (!hit) { unclear.push(raw.trim()); return; }
+    const ex = out.find(o => o.id === hit.item.id);
+    if (ex) ex.qty += qty; else out.push({ id: hit.item.id, qty });
+  });
+  return { items: out, unclear };
+}
+
+/* ---------- counting ---------- */
+function totalsOfRooms(rooms) {
+  const t = {};
+  (rooms || []).forEach(r => { for (const id in r.items) { const q = num(r.items[id]); if (q > 0) t[id] = (t[id] || 0) + q; } });
+  return t;
+}
+function pointsOf(tot) {
+  let p = 0;
+  for (const id in tot) { const it = ITEM[id]; if (it && it.pt) p += tot[id]; }
+  return Math.round(p);
+}
+
+/* ---------- load ---------- */
+function cableFor(amps) {
+  const T = [[32, 'mc6', '6 mm² (7/.044)'], [40, 'mc10', '10 mm² (7/.052)'], [63, 'mc16', '16 mm² (7/.064)'], [80, 'mc25', '25 mm² (19/.052)'], [100, 'mc35', '35 mm² (19/.064)']];
+  const r = T.find(x => amps && amps <= x[0]);
+  return r ? { id: r[1], label: r[2] } : { id: '', label: 'above 100 A, have it sized by an engineer' };
+}
+function loadCalc(tot, opt) {
+  opt = opt || {};
+  const g = { 'Lights': 0, 'Fans': 0, 'Plugs': 0, 'AC': 0, 'Power, geyser, motor': 0 };
+  for (const id in tot) {
+    const it = ITEM[id]; if (!it || !it.w) continue;
+    const w = it.w * tot[id];
+    if (it.kind === 'fan') g['Fans'] += w;
+    else if (it.kind === 'light') g['Lights'] += w;
+    else if (id === 'swac') g['AC'] += w;
+    else if (it.kind === 'heavy') g['Power, geyser, motor'] += w;
+    else g['Plugs'] += w;
+  }
+  const connected = Object.values(g).reduce((a, b) => a + b, 0) / 1000;
+  const df = Math.min(100, Math.max(10, num(opt.demand) || 60)) / 100;
+  const known = num(opt.knownKw);
+  const demand = known > 0 ? known : connected * df;
+  const phase = (opt.phasePref === 'single' || opt.phasePref === 'three') ? opt.phasePref : (demand > RULES.threePhaseAboveKw ? 'three' : 'single');
+  const pf = num(opt.pf) || 0.9;
+  const amps = phase === 'three' ? demand * 1000 / (Math.sqrt(3) * RULES.volts3 * pf) : demand * 1000 / (RULES.volts1 * pf);
+  const breaker = demand > 0 ? (RULES.mainSizes.find(a => a >= amps * 1.25) || 0) : 0;
+  return { groups: g, connected, demand, df, phase, amps, breaker, cable: cableFor(breaker), known: known > 0 };
+}
+
+/* ---------- materials that follow from the count ---------- */
+function derive(tot, ctx) {
+  ctx = ctx || {};
+  const q = id => tot[id] || 0, map = {};
+  const add = (id, n, why, est) => {
+    n = Math.ceil(n - 1e-9);
+    if (n <= 0 || !ITEM[id]) return;
+    if (map[id]) { map[id].qty += n; map[id].why += '; ' + why; }
+    else map[id] = { id, qty: n, why, est: !!est };
+  };
+  let sheets = 0, sockLoc = 0, socks = 0;
+  SHEETS.forEach(s => {
+    const n = q(s.id); if (!n) return;
+    sheets += n; add('bx_' + s.id, n, 'one back box for each sheet');
+    if (s.sock) { sockLoc += n; socks += n * s.sock; }
+  });
+  const single = q('lplug') + q('pplug') + q('swac') + q('swgey') + q('swmotor') + q('usb') + q('tvpt') + q('lanpt') + q('telpt') + q('bellpush');
+  add('box1', single, 'one box for each separate plug, switch or data point');
+  const fans = q('crose');
+  add('fanbox', fans, 'one for each fan point');
+  add('fanhook', fans, 'one for each fan point');
+  add('tikkiS', fans, 'one cover for each fan box');
+
+  let lightPts = 0, lv = 0;
+  for (const id in tot) {
+    const it = ITEM[id]; if (!it || !it.pt) continue;
+    if (it.kind === 'light' || it.kind === 'fan') lightPts += tot[id];
+    else if (it.kind === 'lv') lv += tot[id];
+  }
+  const plugLoc = sockLoc + q('lplug') + q('usb'), plugs = socks + q('lplug') + q('usb');
+  const heavy = q('pplug') + q('swac') + q('swgey') + q('swmotor');
+  const cL = Math.ceil(lightPts / RULES.lightsPerCircuit), cP = Math.ceil(plugs / RULES.plugsPerCircuit);
+  const cH = q('pplug') + q('swac') + q('swmotor'), cV = lv ? 1 : 0, sp = cL + cP + cH + cV;
+  if (sp) {
+    const parts = [];
+    if (cL) parts.push(cL + ' lighting'); if (cP) parts.push(cP + ' plug'); if (cH) parts.push(cH + ' AC and power'); if (cV) parts.push('1 bell and data');
+    add('brsp', sp, parts.join(' + ') + ' circuits', true);
+    add('kangi', Math.ceil(sp * RULES.spare / 5) * 5, 'ways for the single breakers plus spare', true);
+    const dbs = Math.max(1, Math.round(num(ctx.floors)) || 1);
+    add('dbbox', dbs, 'one DB on each floor');
+    add(ctx.phase === 'three' ? 'elcb4' : 'elcb2', dbs, 'one earth breaker in each DB');
+    add(ctx.phase === 'three' ? 'brtp' : 'brdp', 1, 'main breaker' + (ctx.breaker ? ' ' + ctx.breaker + ' A' : ''));
+  }
+  add('brdp', q('swgey'), 'one for each geyser');
+  add('w329', lightPts * RULES.mLight / RULES.coil, 'about ' + RULES.mLight + ' m for each light or fan point', true);
+  add('w729', plugLoc * RULES.mPlug / RULES.coil, 'about ' + RULES.mPlug + ' m for each plug location', true);
+  add('w736', heavy * RULES.mHeavy / RULES.coil, 'about ' + RULES.mHeavy + ' m for each AC or power point', true);
+  add('wearth', (plugLoc * RULES.mEarthPlug + heavy * RULES.mEarthHeavy) / RULES.coil, 'earth to every plug and AC point', true);
+  const dist = num(ctx.meterDist);
+  if (dist > 0 && ctx.cableId) {
+    const cores = ctx.phase === 'three' ? 4 : 2;
+    add(ctx.cableId, dist * cores * 1.1, cores + ' cores x ' + dist + ' m from meter to DB, plus 10%', true);
+  }
+  const all = lightPts + plugLoc + heavy + lv;
+  if (ctx.type !== 'rewire' && ctx.type !== 'surface') {
+    const pipes = all * RULES.mPipe / RULES.pipeLen;
+    add('pipe34', pipes, 'about ' + RULES.mPipe + ' m of pipe for each point', true);
+    add('jbox', lightPts / RULES.lightsPerJbox, 'about one for every ' + RULES.lightsPerJbox + ' light points', true);
+    if (pipes > 0) add('solution', Math.max(1, pipes / 150), 'for pipe joints', true);
+  }
+  if (all > 0) {
+    add('tape', Math.max(2, all / 40), 'insulation tape', true);
+    add('earthset', 1, 'earthing for the house');
+  }
+  if (sheets + single > 0) {
+    const b = Math.ceil((sheets + single) / 150);
+    add('scr1', b, 'for fixing sheets', true);
+    add('scr25', b, 'for boxes and fan boxes', true);
+  }
+  return Object.values(map);
+}
+
+/* ---------- quick estimate from area and rooms ---------- */
+function autoRooms(area, floors) {
+  area = num(area); floors = Math.max(1, Math.round(num(floors)) || 1);
+  if (area <= 0) return { beds: 0, baths: 0, kitchens: 0, lounges: 0, drawing: 0, dining: 0 };
+  const beds = Math.min(10, Math.max(1, Math.round(area / 650)));
+  return { beds, baths: beds, kitchens: area >= 3000 ? 2 : 1, lounges: area >= 1400 ? Math.min(floors, 3) : 1, drawing: area >= 1500 ? 1 : 0, dining: area >= 2500 ? 1 : 0 };
+}
+
+function estimateOffline(inp, opt) {
+  opt = opt || {};
+  const blank = v => v === '' || v == null;
+  const floors = Math.max(1, Math.round(num(inp.floors)) || 1);
+  const auto = autoRooms(inp.area, floors);
+  const pick = k => blank(inp[k]) ? auto[k] : Math.max(0, Math.round(num(inp[k])));
+  const n = { beds: pick('beds'), baths: pick('baths'), kitchens: pick('kitchens'), lounges: pick('lounges'), drawing: pick('drawing'), dining: pick('dining') };
+  if (n.beds + n.baths + n.kitchens + n.lounges + n.drawing + n.dining === 0) return null;
+  const g = inp.grade === 'eco' ? 0.6 : inp.grade === 'prem' ? 1.35 : 1;
+  const rooms = [];
+  const mk = (type, count) => {
+    for (let i = 1; i <= count; i++) {
+      const t = TEMPLATES[type], items = {};
+      for (const k in t.items) {
+        if (inp.grade === 'eco' && (k === 'fanoos' || k === 'walllight' || k === 'bedlight' || k === 'mirror')) continue;
+        items[k] = k === 'clight' ? Math.max(1, Math.round(t.items[k] * g)) : t.items[k];
+      }
+      rooms.push({ type, name: count > 1 ? t.name + ' ' + i : t.name, items });
+    }
+  };
+  if (n.beds > 0) { mk('master', 1); mk('bedroom', n.beds - 1); }
+  mk('bath', n.baths); mk('kitchen', n.kitchens); mk('lounge', n.lounges); mk('drawing', n.drawing); mk('dining', n.dining);
+  mk('lobby', floors); mk('stairs', floors - 1); mk('porch', 1); mk('outside', 1); mk('roof', 1);
+
+  const general = { type: 'general', name: 'General and DB', items: {} };
+  if (!blank(inp.acs)) {
+    let left = Math.max(0, Math.round(num(inp.acs)));
+    rooms.forEach(r => { if (!('swac' in r.items)) return; if (left > 0) { left--; } else delete r.items.swac; });
+    if (left > 0) general.items.swac = left;
+  }
+  let gey = Math.max(0, Math.round(num(inp.geysers)));
+  rooms.forEach(r => { if (r.type === 'bath' && gey > 0) { r.items.swgey = 1; gey--; } });
+  if (gey > 0) general.items.swgey = gey;
+  const roof = rooms.find(r => r.type === 'roof'), pumps = blank(inp.pumps) ? 1 : Math.max(0, Math.round(num(inp.pumps)));
+  if (pumps > 0) roof.items.swmotor = pumps; else delete roof.items.swmotor;
+  if (inp.ups) general.items.chover = 1;
+
+  const counted = totalsOfRooms(rooms.concat(general));
+  const load = loadCalc(counted, { demand: opt.demand, pf: opt.pf, knownKw: inp.knownKw, phasePref: inp.phase });
+  const dv = derive(counted, { floors, type: opt.type, phase: load.phase, breaker: load.breaker, cableId: load.cable.id, meterDist: inp.meterDist });
+  const why = {};
+  dv.forEach(d => { general.items[d.id] = (general.items[d.id] || 0) + d.qty; why[d.id] = d.why; });
+  rooms.push(general);
+  const total = totalsOfRooms(rooms);
+  const notes = [
+    'Rooms used: ' + n.beds + ' bedroom, ' + n.baths + ' bathroom, ' + n.kitchens + ' kitchen, ' + n.lounges + ' lounge, ' + n.drawing + ' drawing, ' + n.dining + ' dining, on ' + floors + ' floor' + (floors > 1 ? 's' : '') + '.',
+    'Each AC is taken as 1.5 ton (1,800 W), each geyser 3,000 W, each motor 1 HP.',
+    'Wire and pipe come from thumb rules for each point. Measure long runs on site before you buy.'
+  ];
+  if (inp.ups) notes.push('UPS wiring: one changeover is added. Keep UPS lights and fans on their own circuit.');
+  if (inp.solar) notes.push('Solar: leave space in the DB and a spare pipe to the roof for the inverter cable.');
+  return { src: 'rules', rooms, total, load, why, notes, counts: n };
+}
+
+function catalogForAI() { return ITEMS.map(it => it.id + '|' + it.name + '|' + it.unit + '|' + it.cat).join('\n'); }
+
+/* =====================================================================
+   Part 2 of 2: the app (screens, storage on the phone, sharing, GPT calls)
+   ===================================================================== */
+const $ = (s, r) => (r || document).querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const qfmt = n => (Math.round(n * 100) / 100).toLocaleString('en-US');
+const kw = n => (Math.round(n * 10) / 10).toLocaleString('en-US');
+const money = n => 'Rs ' + Math.round(n).toLocaleString('en-US');
+const dateStr = t => new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+const unitOf = it => UNIT[it.unit] || it.unit;
+const FRAMED = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const MIC = !FRAMED && !!SR;
+const KEY = 'pointbook.v1';
+const FLOORS = ['', 'Basement', 'Ground floor', 'First floor', 'Second floor', 'Roof'];
+const JOB_TYPES = { new: 'New construction (pipe in walls)', rewire: 'Rewiring an old house', surface: 'Surface wiring (duct)' };
+const UNIT1 = { pc: 'piece', coil: 'coil', m: 'metre', length: 'length', way: 'way', box: 'box', roll: 'roll', packet: 'packet', tin: 'tin', set: 'set' };
+const SEED = ['s82', 's62', 's42', 's22', 's21', 's2g', 's4g', 'lplug', 'pplug', 'sw2w', 'swac', 'dimmer', 'clight', 'holder', 'bedlight', 'crose', 'tikkiS', 'brsp'];
+const MIC_ICON = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/></svg>';
+const EST_DEF = { area: '', floors: 1, beds: '', baths: '', kitchens: '', lounges: '', drawing: '', dining: '', acs: '', geysers: '0', pumps: '1', grade: 'std', phase: 'auto', knownKw: '', meterDist: '', ups: false, solar: false, notes: '' };
+const PRESETS = {
+  '3 marla':  { area: 1200, floors: 2, beds: 2, baths: 2, kitchens: 1, lounges: 1, drawing: 0, dining: 0 },
+  '5 marla':  { area: 1900, floors: 2, beds: 3, baths: 3, kitchens: 1, lounges: 2, drawing: 1, dining: 0 },
+  '10 marla': { area: 3400, floors: 2, beds: 5, baths: 5, kitchens: 2, lounges: 2, drawing: 1, dining: 1 },
+  '1 kanal':  { area: 6000, floors: 2, beds: 6, baths: 7, kitchens: 2, lounges: 3, drawing: 1, dining: 1 }
+};
+
+/* ---------- storage ---------- */
+function fresh() {
+  return { v: 1, tab: 'jobs', cur: null, rates: {}, custom: [], usage: {}, jobs: [],
+    settings: { biz: '', person: '', phone: '', addr: '', demand: 60, urdu: true, aiLang: 'English', voiceLang: 'ur-PK', pin: '',
+      terms: 'Rates are valid for 7 days. Quantities are estimates and can change with site conditions.' } };
+}
+function newJob(p) {
+  p = p || {};
+  return { id: uid(), client: p.client || 'New job', phone: p.phone || '', addr: p.addr || '', marla: p.marla || '', area: p.area || '', floors: p.floors || 1, type: p.type || 'new',
+    created: Date.now(), updated: Date.now(), rooms: [], curRoom: null, est: { inp: null, res: null },
+    cost: { mode: 'point', rate: '', points: '', other: '', discount: '', prices: true } };
+}
+function sampleJob() {
+  const j = newJob({ client: 'Sample: large house', addr: 'From the handwritten list', floors: 3 });
+  j.sample = true;
+  j.rooms.push({ id: uid(), name: 'Whole house', type: 'general', floor: '', notes: '', items: {
+    s82: 24, s62: 10, s22: 26, s21: 15, s2g: 4, s4g: 10, s42: 5, lplug: 34, pplug: 4, sw2w: 15, swac: 17, tikkiS: 15, holder: 36, clight: 145,
+    dimmer: 55, bedlight: 8, crose: 15, brsp: 55, elcb4: 3, bell: 2, bellpush: 1, intercom: 1, kangi: 60, scr25: 1, scr1: 1 } });
+  j.curRoom = j.rooms[0].id;
+  return j;
+}
+function loadState() {
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
+  if (!s || !Array.isArray(s.jobs)) { s = fresh(); const j = sampleJob(); s.jobs.push(j); s.cur = j.id; }
+  s.settings = Object.assign(fresh().settings, s.settings || {});
+  ['rates', 'usage'].forEach(k => { if (!s[k] || typeof s[k] !== 'object') s[k] = {}; });
+  if (!Array.isArray(s.custom)) s.custom = [];
+  s.jobs.forEach(j => {
+    j.rooms = Array.isArray(j.rooms) ? j.rooms : [];
+    j.rooms.forEach(r => { r.items = r.items || {}; });
+    j.est = j.est || { inp: null, res: null };
+    j.cost = Object.assign({ mode: 'point', rate: '', points: '', other: '', discount: '', prices: true }, j.cost || {});
+  });
+  return s;
+}
+let saveWarned = false;
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); }
+  catch (e) { if (!saveWarned) { saveWarned = true; toast('This browser is not keeping your work. It will be lost when you close the page.'); } }
+}
+
+let S = loadState();
+buildCatalog(S.custom);
+let tab = ['jobs', 'survey', 'estimate', 'report', 'rates'].includes(S.tab) ? S.tab : 'jobs';
+const ui = { cat: 'freq', q: '', rq: '', mode: 'item', floor: 'Ground floor', tpl: false, ai: null, review: null, parsed: null, install: null, qid: null, confirm: null };
+const view = $('#view');
+
+const J = () => S.jobs.find(j => j.id === S.cur) || null;
+const R = job => job ? (job.rooms.find(r => r.id === job.curRoom) || job.rooms[0] || null) : null;
+const totalsOf = job => totalsOfRooms(job.rooms);
+const roomPcs = room => Object.keys(room.items).reduce((s, id) => s + (ITEM[id] ? num(room.items[id]) : 0), 0);
+function touch(job) { if (job) job.updated = Date.now(); save(); }
+function go(t) { tab = t; S.tab = t; save(); render(); window.scrollTo(0, 0); }
+function estInp(job) { if (!job.est.inp) job.est.inp = Object.assign({}, EST_DEF, { area: job.area || '', floors: job.floors || 1 }); return job.est.inp; }
+function generalRoom(job) {
+  let r = job.rooms.find(x => x.type === 'general');
+  if (!r) { r = { id: uid(), name: 'General and DB', type: 'general', floor: '', notes: '', items: {} }; job.rooms.push(r); }
+  return r;
+}
+function ensureItem(x) {
+  if (x.id && ITEM[x.id]) return x.id;
+  const name = String(x.name || 'Item').trim().slice(0, 60) || 'Item';
+  let c = S.custom.find(k => k.name.toLowerCase() === name.toLowerCase());
+  if (!c) {
+    c = { id: 'c_' + uid(), name, cat: CATS.some(k => k.id === x.cat) ? x.cat : 'hw', unit: UNIT[x.unit] ? x.unit : 'pc', w: 0, pt: 0, kind: '' };
+    S.custom.push(c); buildCatalog(S.custom);
+  }
+  return c.id;
+}
+
+/* ---------- shell ---------- */
+function render() {
+  const job = J();
+  $('#jobName').textContent = job ? job.client : 'No job open';
+  document.querySelectorAll('.tabs button').forEach(b => { if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  view.innerHTML = ({ jobs: vJobs, survey: vSurvey, estimate: vEstimate, report: vReport, rates: vRates }[tab])();
+  if (tab === 'estimate' || tab === 'report') checkAI();
+}
+let toastT = 0;
+function toast(msg) {
+  const el = $('#toast'); el.textContent = msg; el.hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 4500);
+}
+let sheetReturn = null;
+function openSheet(title, html) {
+  if ($('#sheet').hidden) sheetReturn = document.activeElement;
+  $('#sheetCard').setAttribute('aria-label', title);
+  $('#sheetCard').innerHTML = `<div class="sheet-head"><h3>${esc(title)}</h3><button type="button" class="btn" data-act="close">Close</button></div>${html}`;
+  $('#sheet').hidden = false;
+  const f = $('#sheetCard [data-focus]'); if (f) setTimeout(() => { try { f.focus(); f.select && f.select(); } catch (e) {} }, 40);
+}
+function closeSheet() {
+  stopMic();
+  if ($('#sheet').hidden) return;
+  $('#sheet').hidden = true; $('#sheetCard').innerHTML = '';
+  if (sheetReturn && document.contains(sheetReturn)) { try { sheetReturn.focus(); } catch (e) {} }
+}
+function confirmSheet(title, text, label, fn) {
+  ui.confirm = fn;
+  openSheet(title, `<p>${esc(text)}</p><div class="row wrap"><button type="button" class="btn danger" data-act="confirmYes">${esc(label)}</button><button type="button" class="btn" data-act="close">Cancel</button></div>`);
+}
+function setBusy(el, label) { if (el) { el.disabled = true; el.dataset.label = el.textContent; el.textContent = label + '…'; } }
+function clearBusy(el) { if (el && el.dataset.label) { el.disabled = false; el.textContent = el.dataset.label; } }
+const needJob = () => `<div class="stack"><h2>No job is open</h2><p class="mute">Open a job or start a new one first.</p>
+  <div class="row wrap"><button type="button" class="btn primary" data-act="newJob">New job</button><button type="button" class="btn" data-act="tab" data-tab="jobs">All jobs</button></div></div>`;
+
+/* ---------- Jobs ---------- */
+function vJobs() {
+  const jobs = S.jobs.slice().sort((a, b) => b.updated - a.updated);
+  const firstRun = S.jobs.every(j => j.sample);
+  const install = ui.install ? '<button type="button" class="btn" data-act="install">Install on this phone</button>' : '';
+  return `<div class="stack">
+  ${firstRun ? `<section class="stack">
+    <h1>Count the points on site. Send the list before you leave.</h1>
+    <ol class="steps">
+      <li><b>Walk the house</b><span>Open a room and tap each sheet, plug and light as you see it.</span></li>
+      <li><b>Let it fill the gaps</b><span>Boxes, breakers, wire and pipe are worked out from your count.</span></li>
+      <li><b>Send the report</b><span>A priced estimate for the client and a plain list for the shop.</span></li>
+    </ol>
+    <div class="row wrap"><button type="button" class="btn primary" data-act="newJob">New job</button>${install}</div>
+  </section>` : ''}
+  <section class="stack">
+    <div class="row wrap between"><h2>Jobs on this phone</h2>${firstRun ? '' : `<div class="row wrap"><button type="button" class="btn primary" data-act="newJob">New job</button>${install}</div>`}</div>
+    ${jobs.map(jobCard).join('') || '<p class="mute">No jobs yet. Start one when you reach the site.</p>'}
+  </section>
+  ${FRAMED ? '<p class="note">This is a preview. Printing, CSV download, voice typing and GPT switch on when the app runs on your own Vercel address.</p>' : ''}
+  </div>`;
+}
+function jobCard(j) {
+  const tot = totalsOf(j);
+  const sub = [j.addr, j.marla ? j.marla + ' marla' : '', dateStr(j.updated)].filter(Boolean).join(' · ');
+  return `<article class="card job">
+    <div class="job-head"><div><h3>${esc(j.client)}</h3><p class="mute small">${esc(sub)}</p></div>${j.sample ? '<span class="tag">Sample</span>' : ''}</div>
+    <div class="stats">
+      <div class="stat"><b>${j.rooms.length}</b><span>Rooms</span></div>
+      <div class="stat"><b>${pointsOf(tot)}</b><span>Points</span></div>
+      <div class="stat"><b>${Object.keys(tot).filter(id => ITEM[id]).length}</b><span>Kinds of item</span></div>
+    </div>
+    <div class="row wrap">
+      <button type="button" class="btn primary" data-act="openJob" data-id="${j.id}">Open</button>
+      <button type="button" class="btn" data-act="openReport" data-id="${j.id}">Report</button>
+      <button type="button" class="btn" data-act="editJob" data-id="${j.id}">Details</button>
+      <button type="button" class="btn" data-act="dupJob" data-id="${j.id}">Copy</button>
+      <button type="button" class="btn danger" data-act="delJob" data-id="${j.id}">Delete</button>
+    </div>
+  </article>`;
+}
+function sheetJob(job) {
+  const j = job || {};
+  openSheet(job ? 'Job details' : 'New job', `
+    <div class="grid2">
+      <label class="fld"><span>Client or site name</span><input id="j_client" value="${esc(job ? j.client : '')}" placeholder="Client name, area"></label>
+      <label class="fld"><span>Client phone (WhatsApp)</span><input id="j_phone" type="tel" inputmode="tel" value="${esc(j.phone || '')}"></label>
+    </div>
+    <label class="fld"><span>Address</span><input id="j_addr" value="${esc(j.addr || '')}"></label>
+    <div class="grid2">
+      <label class="fld"><span>Plot size (marla)</span><input id="j_marla" type="number" inputmode="decimal" min="0" step="any" value="${esc(j.marla || '')}"></label>
+      <label class="fld"><span>Covered area (sq ft)</span><input id="j_area" type="number" inputmode="decimal" min="0" step="any" value="${esc(j.area || '')}"></label>
+      <label class="fld"><span>Floors</span><input id="j_floors" type="number" inputmode="numeric" min="1" max="8" value="${esc(j.floors || 1)}"></label>
+      <label class="fld"><span>Type of work</span><select id="j_type">${Object.keys(JOB_TYPES).map(k => `<option value="${k}"${(j.type || 'new') === k ? ' selected' : ''}>${esc(JOB_TYPES[k])}</option>`).join('')}</select></label>
+    </div>
+    <button type="button" class="btn primary block" data-act="saveJob" data-id="${job ? job.id : ''}">${job ? 'Save' : 'Start job'}</button>`);
+}
+
+/* ---------- Survey ---------- */
+function roomButtons() {
+  return `<div class="roomgrid">${Object.keys(TEMPLATES).map(k => `<button type="button" class="btn" data-act="mkRoom" data-type="${k}">${esc(TEMPLATES[k].name)}</button>`).join('')}</div>`;
+}
+function roomMeta(room) {
+  const kinds = Object.keys(room.items).filter(id => ITEM[id]).length;
+  return (room.floor ? room.floor + ' · ' : '') + kinds + ' kinds of item · ' + qfmt(roomPcs(room)) + ' counted';
+}
+function inRoomHTML(room) {
+  const its = ITEMS.filter(it => room.items[it.id]);
+  if (!its.length) return '<p class="note">Nothing counted here yet. Tap an item each time you see one. Tap the number to type a quantity.</p>';
+  return `<div class="pills" aria-label="Counted in this room">${its.map(it => `<button type="button" class="pill" data-act="qty" data-id="${it.id}">${esc(it.name)} <b>${qfmt(room.items[it.id])}</b></button>`).join('')}</div>`;
+}
+function freqList() {
+  const seed = SEED.map(id => ITEM[id]).filter(Boolean);
+  const more = ITEMS.filter(it => !SEED.includes(it.id) && (S.usage[it.id] || 0) >= 2).sort((a, b) => S.usage[b.id] - S.usage[a.id]).slice(0, 10);
+  return seed.concat(more);
+}
+function gridItems() {
+  const q = ui.q.trim().toLowerCase();
+  if (q) return ITEMS.filter(it => it.name.toLowerCase().includes(q) || (it.ur || '').includes(q) || (it.al || []).some(a => a.includes(q)));
+  return ui.cat === 'freq' ? freqList() : ITEMS.filter(it => it.cat === ui.cat);
+}
+function tileHTML(it, room) {
+  const n = room.items[it.id] || 0;
+  return `<div class="tile${n ? ' on' : ''}" data-id="${it.id}" style="--cat:var(--c-${it.cat})">
+    <button type="button" class="tile-main" data-act="inc" data-id="${it.id}"><span class="t-name">${esc(it.name)}</span>${S.settings.urdu && it.ur ? `<span class="t-ur" lang="ur" dir="rtl">${esc(it.ur)}</span>` : ''}${it.unit !== 'pc' ? `<span class="t-unit">in ${esc(unitOf(it))}</span>` : ''}</button>
+    <button type="button" class="cnt" data-act="qty" data-id="${it.id}" aria-label="Type quantity for ${esc(it.name)}">${n ? qfmt(n) : '0'}</button>
+    <button type="button" class="minus" data-act="dec" data-id="${it.id}" aria-label="One less ${esc(it.name)}">−</button>
+  </div>`;
+}
+function gridHTML(room) {
+  const its = gridItems();
+  return its.length ? its.map(it => tileHTML(it, room)).join('')
+    : `<div class="stack"><p class="note warn">No item matches “${esc(ui.q)}”.</p><div><button type="button" class="btn" data-act="custom">Add it as your own item</button></div></div>`;
+}
+function paintGrid() { const room = R(J()), g = $('#grid'); if (room && g) g.innerHTML = gridHTML(room); }
+function vSurvey() {
+  const job = J(); if (!job) return needJob();
+  const room = R(job);
+  if (!room) return `<div class="stack"><div><h2>Start with a room</h2><p class="mute">Pick the room you are standing in. Choose Whole house if you only want one list.</p></div>${roomButtons()}</div>`;
+  const cats = [['freq', 'Most used']].concat(CATS.map(c => [c.id, c.name]));
+  return `<div class="stack">
+    <div class="rooms" id="rooms">${job.rooms.map(r => `<button type="button" class="chip${r.id === room.id ? ' on' : ''}" data-act="room" data-id="${r.id}">${esc(r.name)}<b>${qfmt(roomPcs(r))}</b></button>`).join('')}<button type="button" class="chip add" data-act="addRoom">Add room</button></div>
+    <div class="roombar"><div><h2>${esc(room.name)}</h2><p class="mute small" id="roomMeta">${esc(roomMeta(room))}</p></div>
+      <div class="row"><button type="button" class="btn" data-act="quick">Quick add</button><button type="button" class="btn" data-act="roomMenu">Room options</button></div></div>
+    <div id="inroom">${inRoomHTML(room)}</div>
+    <input class="in" type="search" id="q" placeholder="Search item, for example 8+2 or tikki" value="${esc(ui.q)}" autocomplete="off" aria-label="Search item">
+    <div class="cats" id="cats">${cats.map(([id, n]) => `<button type="button" class="cat${ui.cat === id && !ui.q ? ' on' : ''}" data-act="cat" data-cat="${id}"${id === 'freq' ? '' : ` style="--cat:var(--c-${id})"`}>${esc(n)}</button>`).join('')}</div>
+    <div class="grid" id="grid">${gridHTML(room)}</div>
+    <div class="row wrap"><button type="button" class="btn" data-act="custom">Add your own item</button><button type="button" class="btn primary" data-act="tab" data-tab="report">Finish and see report</button></div>
+  </div>`;
+}
+function bump(id, d, abs) {
+  const job = J(), room = R(job); if (!room || !ITEM[id]) return;
+  const prev = num(room.items[id]);
+  let next = abs != null ? abs : prev + d;
+  next = Math.max(0, Math.round(next * 100) / 100);
+  if (next === prev) return;
+  if (next > 0) room.items[id] = next; else delete room.items[id];
+  if (next > prev) S.usage[id] = (S.usage[id] || 0) + 1;
+  touch(job);
+  try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) {}
+  const t = document.querySelector('#grid .tile[data-id="' + id + '"]');
+  if (t) {
+    t.classList.toggle('on', next > 0); $('.cnt', t).textContent = next ? qfmt(next) : '0';
+    t.classList.remove('pop'); void t.offsetWidth; t.classList.add('pop');
+  }
+  const a = $('#inroom'); if (a) a.innerHTML = inRoomHTML(room);
+  const m = $('#roomMeta'); if (m) m.textContent = roomMeta(room);
+  const c = $('#rooms .chip.on b'); if (c) c.textContent = qfmt(roomPcs(room));
+}
+function sheetQty(id) {
+  const it = ITEM[id], room = R(J()); if (!it || !room) return;
+  ui.qid = id;
+  openSheet(it.name, `<p class="mute small">${esc(room.name)}, counted in ${esc(unitOf(it))}</p>
+    <div class="qtyrow"><button type="button" class="btn big" data-act="qstep" data-d="-1" aria-label="One less">−</button>
+      <input id="qv" data-focus type="number" inputmode="decimal" min="0" step="any" value="${room.items[id] || ''}" placeholder="0" aria-label="Quantity">
+      <button type="button" class="btn big" data-act="qstep" data-d="1" aria-label="One more">+</button></div>
+    <div class="row wrap">${[5, 10, 20, 50].map(v => `<button type="button" class="btn" data-act="qstep" data-d="${v}">+${v}</button>`).join('')}<button type="button" class="btn danger" data-act="qstep" data-d="clear">Set to 0</button></div>
+    <button type="button" class="btn primary block" data-act="qsave">Save</button>`);
+}
+function sheetAddRoom() {
+  openSheet('Add a room', `
+    <div class="grid2"><label class="fld"><span>Floor</span><select id="r_floor">${FLOORS.map(f => `<option value="${esc(f)}"${f === ui.floor ? ' selected' : ''}>${esc(f || 'Not set')}</option>`).join('')}</select></label></div>
+    <label class="check"><input type="checkbox" id="r_tpl"${ui.tpl ? ' checked' : ''}><span>Start with the typical items for that room</span></label>
+    ${roomButtons()}`);
+}
+function sheetRoom() {
+  const room = R(J()); if (!room) return;
+  openSheet('Room options', `
+    <div class="grid2">
+      <label class="fld"><span>Room name</span><input id="rm_name" value="${esc(room.name)}"></label>
+      <label class="fld"><span>Floor</span><select id="rm_floor">${FLOORS.map(f => `<option value="${esc(f)}"${f === (room.floor || '') ? ' selected' : ''}>${esc(f || 'Not set')}</option>`).join('')}</select></label>
+    </div>
+    <label class="fld"><span>Notes for this room</span><textarea id="rm_notes" placeholder="False ceiling, AC on the left wall, client wants warm lights">${esc(room.notes || '')}</textarea></label>
+    <button type="button" class="btn primary block" data-act="roomSave">Save</button>
+    <div class="row wrap">
+      <button type="button" class="btn" data-act="roomTpl">Add typical items</button>
+      <button type="button" class="btn" data-act="roomDup">Copy this room</button>
+      <button type="button" class="btn danger" data-act="roomClear">Clear counts</button>
+      <button type="button" class="btn danger" data-act="roomDel">Delete room</button>
+    </div>`);
+}
+function nextRoomName(job, type) {
+  const t = TEMPLATES[type] || TEMPLATES.other, n = job.rooms.filter(r => r.type === type).length + 1;
+  return n > 1 ? t.name + ' ' + n : t.name;
+}
+
+/* quick add: typed, pasted or spoken list */
+function sheetQuick() {
+  const room = R(J()); if (!room) return;
+  ui.parsed = null;
+  openSheet('Quick add to ' + room.name, `
+    <p class="mute small">Type, paste or speak a list. Put one item on each line or separate them with commas, with the quantity after the name.</p>
+    <textarea class="in" id="qa_text" rows="5" placeholder="8+2 sheet 2&#10;2+2 sheet 3&#10;ceiling light 12&#10;AC switch 1" aria-label="List of items"></textarea>
+    <div class="row wrap">
+      ${MIC ? `<button type="button" class="btn" data-act="mic" id="micBtn">${MIC_ICON}<span>Speak</span></button>` : ''}
+      <button type="button" class="btn primary" data-act="qaRead">Read list</button>
+      <button type="button" class="btn dark" data-act="qaAI">Read with GPT</button>
+    </div>
+    <div id="qa_out" class="stack"></div>`);
+}
+function parsedHTML() {
+  const p = ui.parsed; if (!p) return '';
+  const rows = p.items.map((x, i) => `<div class="sugrow"><label class="check"><input type="checkbox" id="qa_c${i}" checked><span>${esc(x.name)}</span></label>
+    <input class="rate" id="qa_q${i}" type="number" inputmode="decimal" min="0" step="any" value="${esc(x.qty)}" aria-label="Quantity for ${esc(x.name)}"></div>`).join('');
+  return (p.items.length ? `<div>${rows}</div><button type="button" class="btn primary block" data-act="qaAdd">Add to room</button>`
+      : '<p class="note warn">No item could be read. Write the item name first, then the quantity.</p>')
+    + (p.unclear && p.unclear.length ? `<p class="note warn">Not understood: ${esc(p.unclear.join(' | '))}</p>` : '');
+}
+let rec = null;
+function stopMic() { if (rec) { try { rec.stop(); } catch (e) {} rec = null; } }
+function micLabel(on) { const b = $('#micBtn span'); if (b) b.textContent = on ? 'Stop listening' : 'Speak'; }
+function sheetCustom(name) {
+  openSheet('Add your own item', `
+    <label class="fld"><span>Item name</span><input id="ci_name" data-focus value="${esc(name || '')}" placeholder="Ceiling fan 56 inch"></label>
+    <div class="grid2">
+      <label class="fld"><span>Group</span><select id="ci_cat">${CATS.map(c => `<option value="${c.id}"${c.id === ui.cat ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+      <label class="fld"><span>Unit</span><select id="ci_unit">${Object.keys(UNIT).map(u => `<option value="${u}">${esc(UNIT[u])}</option>`).join('')}</select></label>
+      <label class="fld"><span>Watts each (optional)</span><input id="ci_w" type="number" inputmode="decimal" min="0" step="any"></label>
+    </div>
+    <label class="check"><input type="checkbox" id="ci_pt"><span>Count it as a point for labour</span></label>
+    <button type="button" class="btn primary block" data-act="customSave">Add item</button>`);
+}
+
+/* ---------- Estimate ---------- */
+function aiStatusHTML() {
+  const a = ui.ai || { state: 'checking' };
+  const m = {
+    on: ['ok', 'GPT is connected' + (a.model ? ' (' + a.model + ')' : '') + '.' + (a.pin ? ' An access PIN is set, enter it in Settings.' : '')],
+    nokey: ['warn', 'GPT is not switched on yet. Add OPENAI_API_KEY in your Vercel project and redeploy. The quick estimate works without it.'],
+    off: ['warn', 'The GPT service cannot be reached right now. The quick estimate works without it.'],
+    preview: ['', 'Preview: GPT answers once the app runs on your Vercel address with your API key. The quick estimate works here.'],
+    checking: ['', 'Checking the GPT connection.']
+  }[a.state];
+  return `<p class="note ${m[0]}" data-ai-status>${esc(m[1])}</p>`;
+}
+async function checkAI() {
+  if (ui.ai) return;
+  if (FRAMED) { ui.ai = { state: 'preview' }; }
+  else {
+    ui.ai = { state: 'checking' };
+    try { const r = await fetch('/api/estimate'); const j = await r.json(); ui.ai = { state: j && j.ai ? 'on' : 'nokey', model: j.model, pin: j.pin }; }
+    catch (e) { ui.ai = { state: 'off' }; setTimeout(() => { if (ui.ai && ui.ai.state === 'off') ui.ai = null; }, 30000); }
+  }
+  document.querySelectorAll('[data-ai-status]').forEach(el => { el.outerHTML = aiStatusHTML(); });
+}
+async function callAI(task, payload) {
+  if (FRAMED) throw new Error('GPT works after you deploy the app to Vercel.');
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 65000);
+  try {
+    const r = await fetch('/api/estimate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal,
+      body: JSON.stringify(Object.assign({ task, pin: S.settings.pin || '', lang: S.settings.aiLang || 'English' }, payload)) });
+    let j = null; try { j = await r.json(); } catch (e) {}
+    if (!r.ok || !j) throw new Error((j && j.error) || 'GPT is not set up on this address yet.');
+    return j;
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error('GPT took too long to answer.');
+    if (e instanceof TypeError) throw new Error('No connection to the GPT service.');
+    throw e;
+  } finally { clearTimeout(timer); }
+}
+function listFrom(total, why) {
+  return ITEMS.filter(it => total[it.id]).map(it => ({ id: it.id, name: it.name, cat: it.cat, unit: it.unit, qty: total[it.id], why: (why && why[it.id]) || '' }));
+}
+function runRules(job) {
+  const e = estimateOffline(estInp(job), { demand: S.settings.demand, type: job.type });
+  if (!e) { toast('Enter the covered area or the number of rooms first.'); return null; }
+  return { src: 'rules', at: Date.now(), rooms: e.rooms, load: e.load, notes: e.notes, list: listFrom(e.total, e.why) };
+}
+function fromAI(res, base) {
+  const list = (res.items || []).filter(x => num(x.qty) > 0).map(x => {
+    const it = x.id && ITEM[x.id];
+    return it ? { id: it.id, name: it.name, cat: it.cat, unit: it.unit, qty: num(x.qty), why: x.reason || '' }
+      : { id: null, name: String(x.name || 'Item'), cat: CATS.some(c => c.id === x.cat) ? x.cat : 'hw', unit: UNIT[x.unit] ? x.unit : 'pc', qty: num(x.qty), why: x.reason || '' };
+  });
+  if (!list.length) throw new Error('GPT sent back an empty list.');
+  const L = res.load || {}, bits = [];
+  if (num(L.demand_kw)) bits.push(kw(num(L.demand_kw)) + ' kW running load');
+  if (L.phase) bits.push(L.phase + ' phase');
+  if (num(L.main_breaker_a)) bits.push(num(L.main_breaker_a) + ' A main breaker');
+  if (L.main_cable) bits.push('main cable ' + L.main_cable);
+  return { src: 'ai', at: Date.now(), list, load: base.load, aiLoad: bits.length ? 'GPT reads the load as ' + bits.join(', ') + '.' : '',
+    summary: res.summary || '', warnings: res.warnings || [], notes: res.assumptions || [] };
+}
+function loadHTML(L) {
+  if (!L) return '';
+  const groups = Object.keys(L.groups || {}).filter(k => L.groups[k] > 0).map(k => k + ' ' + kw(L.groups[k] / 1000) + ' kW').join(', ');
+  return `<div class="kpis">
+    <div class="kpi" style="--k:var(--red)"><b>${kw(L.connected)} kW</b><span>Connected load</span></div>
+    <div class="kpi" style="--k:var(--yellow)"><b>${kw(L.demand)} kW</b><span>${L.known ? 'Load told by client' : 'Running together at ' + Math.round(L.df * 100) + '%'}</span></div>
+    <div class="kpi" style="--k:var(--blue)"><b>${L.phase === 'three' ? 'Three' : 'Single'} phase</b><span>${Math.round(L.amps)} A${L.phase === 'three' ? ' on each phase' : ''}</span></div>
+    <div class="kpi" style="--k:var(--green)"><b>${L.breaker ? L.breaker + ' A' : 'Over 200 A'}</b><span>Main breaker</span></div>
+  </div>
+  <p class="small"><b>Main cable:</b> ${esc(L.cable.label)}. ${groups ? `<span class="mute">${esc(groups)}.</span>` : ''}</p>`;
+}
+function estHTML(job) {
+  const r = job.est.res; if (!r) return '';
+  const body = CATS.map(c => {
+    const rows = r.list.filter(x => x.cat === c.id); if (!rows.length) return '';
+    return `<tr class="catrow" style="--cat:var(--c-${c.id})"><td colspan="3">${esc(c.name)}</td></tr>` + rows.map(x =>
+      `<tr><td>${esc(x.name)}${x.why ? `<div class="mute small">${esc(x.why)}</div>` : ''}</td><td class="n"><b>${qfmt(x.qty)}</b></td><td>${esc(UNIT[x.unit] || x.unit)}</td></tr>`).join('');
+  }).join('');
+  const bullets = (title, arr, cls) => (arr || []).length ? `<div class="note ${cls}"><b>${title}</b><ul class="plain">${arr.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : '';
+  return `<section class="stack">
+    <div class="row wrap between"><h2>${r.src === 'ai' ? 'GPT estimate' : 'Quick estimate'}</h2><span class="mute small">${dateStr(r.at)}</span></div>
+    ${r.summary ? `<p class="note">${esc(r.summary)}</p>` : ''}
+    ${loadHTML(r.load)}
+    ${r.aiLoad ? `<p class="small mute">${esc(r.aiLoad)}</p>` : ''}
+    ${bullets('Check on site', r.warnings, 'warn')}
+    <div><button type="button" class="btn primary" data-act="estUse">${r.src === 'ai' ? 'Add this list to the job' : 'Create rooms from this estimate'}</button></div>
+    <div class="card tblw"><table><thead><tr><th>Item</th><th class="n">Qty</th><th>Unit</th></tr></thead><tbody>${body}</tbody></table></div>
+    ${bullets('How this was worked out', r.notes, '')}
+  </section>`;
+}
+function applyEstimate(replace) {
+  const job = J(), r = job && job.est.res; if (!r) return;
+  if (replace) job.rooms = [];
+  const first = job.rooms.length;
+  if (r.src === 'rules' && r.rooms) {
+    r.rooms.forEach(x => job.rooms.push({ id: uid(), name: x.name, type: x.type, floor: '', notes: '', items: Object.assign({}, x.items) }));
+  } else {
+    const items = {};
+    r.list.forEach(x => { const id = ensureItem(x); items[id] = (items[id] || 0) + x.qty; });
+    job.rooms.push({ id: uid(), name: 'GPT estimate', type: 'general', floor: '', notes: r.summary || '', items });
+  }
+  job.curRoom = job.rooms[first].id;
+  touch(job); go('survey'); toast('Estimate added. Correct it room by room on site.');
+}
+function vEstimate() {
+  const job = J(); if (!job) return needJob();
+  const i = estInp(job);
+  const nf = (label, key, ph) => `<label class="fld"><span>${label}</span><input id="est_${key}" data-est="${key}" type="number" inputmode="decimal" min="0" step="any" value="${esc(i[key])}"${ph ? ` placeholder="${ph}"` : ''}></label>`;
+  const sel = (label, key, opts) => `<label class="fld"><span>${label}</span><select id="est_${key}" data-est="${key}">${opts.map(o => `<option value="${o[0]}"${String(i[key]) === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select></label>`;
+  return `<div class="stack">
+    <div><h2>Estimate before the visit</h2><p class="mute">Enter what the client told you on the phone. You get a first list and the expected load, then correct it room by room on site.</p></div>
+    <div class="row wrap"><span class="mute small">Typical double storey:</span>${Object.keys(PRESETS).map(k => `<button type="button" class="btn" data-act="preset" data-k="${k}">${k}</button>`).join('')}</div>
+    <section class="card stack">
+      <div class="grid2">
+        ${nf('Covered area (sq ft)', 'area')}${nf('Floors', 'floors')}
+        ${nf('Bedrooms', 'beds', 'auto')}${nf('Bathrooms', 'baths', 'auto')}${nf('Kitchens', 'kitchens', 'auto')}
+        ${nf('Lounges', 'lounges', 'auto')}${nf('Drawing rooms', 'drawing', 'auto')}${nf('Dining rooms', 'dining', 'auto')}
+        ${nf('AC points', 'acs', 'auto')}${nf('Electric geysers', 'geysers')}${nf('Water pumps', 'pumps')}
+        ${sel('Finish', 'grade', [['eco', 'Economy'], ['std', 'Standard'], ['prem', 'Premium']])}
+        ${sel('Supply', 'phase', [['auto', 'Decide from load'], ['single', 'Single phase'], ['three', 'Three phase']])}
+        ${nf('Load told by client (kW)', 'knownKw', 'optional')}${nf('Meter to DB distance (m)', 'meterDist', 'optional')}
+      </div>
+      <div class="row wrap">
+        <label class="check"><input type="checkbox" id="est_ups" data-est="ups"${i.ups ? ' checked' : ''}><span>UPS wiring</span></label>
+        <label class="check"><input type="checkbox" id="est_solar" data-est="solar"${i.solar ? ' checked' : ''}><span>Solar provision</span></label>
+      </div>
+      <label class="fld"><span>Anything else GPT should know</span><textarea id="est_notes" data-est="notes" placeholder="Basement with home theatre, 2 ton AC in the lounge, instant geysers">${esc(i.notes)}</textarea></label>
+      <p class="mute small">Leave the room counts empty and they are worked out from the covered area.</p>
+      <div class="row wrap"><button type="button" class="btn primary" data-act="estRun">Quick estimate</button><button type="button" class="btn dark" data-act="estAI">Estimate with GPT</button></div>
+      ${aiStatusHTML()}
+    </section>
+    <div id="estOut" style="scroll-margin-top:76px">${estHTML(job)}</div>
+  </div>`;
+}
+
+/* ---------- Report ---------- */
+function costOf(job, tot) {
+  let material = 0, unpriced = 0;
+  for (const id in tot) { if (!ITEM[id]) continue; const r = num(S.rates[id]); if (r > 0) material += r * tot[id]; else unpriced++; }
+  const c = job.cost, auto = pointsOf(tot), points = num(c.points) > 0 ? num(c.points) : auto, lr = num(c.rate);
+  const labour = c.mode === 'point' ? points * lr : c.mode === 'sqft' ? num(job.area) * lr : c.mode === 'lump' ? lr : 0;
+  const other = num(c.other), discount = num(c.discount);
+  return { material, unpriced, auto, points, labour, other, discount, total: material + labour + other - discount };
+}
+function reportData(job) {
+  const tot = totalsOf(job), i = job.est.inp || {};
+  const lc = loadCalc(tot, { demand: S.settings.demand, knownKw: i.knownKw, phasePref: i.phase });
+  const dv = derive(tot, { floors: job.floors, type: job.type, phase: lc.phase, breaker: lc.breaker, cableId: lc.cable.id, meterDist: i.meterDist });
+  const sug = dv.map(d => Object.assign({ have: tot[d.id] || 0 }, d)).filter(d => d.have < d.qty * (d.est ? 0.85 : 1));
+  return { tot, lc, sug, cost: costOf(job, tot) };
+}
+const refOf = job => 'PB-' + new Date(job.created).toISOString().slice(2, 10).replace(/-/g, '') + '-' + job.id.slice(-3).toUpperCase();
+function listText(job, d, withPrices) {
+  const st = S.settings, L = [];
+  L.push('*' + (st.biz || 'Electrical work') + '*');
+  L.push((withPrices ? 'Estimate' : 'Material list') + ' ' + refOf(job) + ', ' + dateStr(Date.now()));
+  L.push('Client: ' + job.client + (job.addr ? ', ' + job.addr : ''));
+  L.push('');
+  CATS.forEach(c => {
+    const its = ITEMS.filter(it => it.cat === c.id && d.tot[it.id]); if (!its.length) return;
+    L.push('*' + c.name + '*');
+    its.forEach(it => {
+      const q = d.tot[it.id], r = num(S.rates[it.id]);
+      L.push('- ' + it.name + ': ' + qfmt(q) + ' ' + unitOf(it) + (withPrices && r ? ' x Rs ' + qfmt(r) + ' = Rs ' + qfmt(Math.round(q * r)) : ''));
+    });
+    L.push('');
+  });
+  if (withPrices) {
+    const c = d.cost;
+    L.push('Material: ' + money(c.material));
+    if (c.labour) L.push('Labour: ' + money(c.labour));
+    if (c.other) L.push('Other charges: ' + money(c.other));
+    if (c.discount) L.push('Discount: ' + money(c.discount));
+    L.push('*Total: ' + money(c.total) + '*');
+    if (st.terms) { L.push(''); L.push(st.terms); }
+  }
+  const sig = [st.person, st.phone].filter(Boolean).join(', ');
+  if (sig) { L.push(''); L.push(sig); }
+  return L.join('\n');
+}
+function waHref(phone, text) {
+  let p = String(phone || '').replace(/\D/g, '');
+  if (p.startsWith('00')) p = p.slice(2); else if (p.startsWith('0')) p = '92' + p.slice(1);
+  return 'https://wa.me/' + p + '?text=' + encodeURIComponent(text);
+}
+function shareHTML(job, d) {
+  const prices = job.cost.prices !== false;
+  return `<a class="btn primary" target="_blank" rel="noopener" href="${esc(waHref(job.phone, listText(job, d, prices)))}">WhatsApp to client</a>
+    <a class="btn" target="_blank" rel="noopener" href="${esc(waHref('', listText(job, d, false)))}">WhatsApp list to shop</a>
+    <button type="button" class="btn" data-act="copyList">Copy list</button>
+    ${FRAMED ? '' : '<button type="button" class="btn" data-act="print">Print or save PDF</button><button type="button" class="btn" data-act="csv">Download CSV</button>'}`;
+}
+function reviewHTML(rv) {
+  const miss = rv.missing.map((x, i) => `<div class="sugrow"><div><b>${esc(x.id && ITEM[x.id] ? ITEM[x.id].name : x.name)}</b><div class="mute small">${esc(x.reason || '')}</div></div>
+    <div class="row"><span class="q">${qfmt(num(x.qty))}</span><button type="button" class="btn" data-act="rvAdd" data-i="${i}">Add</button></div></div>`).join('');
+  const bl = (t, a, cls) => (a || []).length ? `<div class="note ${cls}"><b>${t}</b><ul class="plain">${a.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : '';
+  return `<div class="stack">${rv.summary ? `<p class="note">${esc(rv.summary)}</p>` : ''}${miss ? `<div>${miss}</div>` : ''}${bl('Check on site', rv.warnings, 'warn')}${bl('Tips', rv.tips, '')}</div>`;
+}
+function sugHTML(d) {
+  const rv = ui.review && ui.review.job === S.cur ? ui.review : null;
+  const rows = d.sug.map(s => `<div class="sugrow"><div><b>${esc(ITEM[s.id].name)}</b><div class="mute small">${esc(s.why)}${s.have ? '. You have ' + qfmt(s.have) : ''}</div></div>
+    <div class="row"><span class="q">${qfmt(s.qty - s.have)}</span><button type="button" class="btn" data-act="sugAdd" data-id="${s.id}" data-q="${s.qty - s.have}">Add</button></div></div>`).join('');
+  return `<section class="card stack">
+    <div class="row wrap between"><h3>Did you forget anything?</h3>${d.sug.length ? `<button type="button" class="btn primary" data-act="sugAll">Add all ${d.sug.length}</button>` : ''}</div>
+    ${d.sug.length ? `<details${d.sug.length <= 6 ? ' open' : ''}><summary>${d.sug.length} items follow from your count. Wire and pipe are thumb-rule figures.</summary><div>${rows}</div></details>`
+      : '<p class="note ok">Boxes, breakers, wire and pipe match your count.</p>'}
+    <div><button type="button" class="btn dark" data-act="aiReview">Ask GPT to check the list</button></div>
+    ${aiStatusHTML()}
+    ${rv ? reviewHTML(rv) : ''}
+  </section>`;
+}
+function totalsHTML(job, d) {
+  const c = d.cost;
+  const lab = job.cost.mode === 'point' ? 'Labour (' + c.points + ' points)' : job.cost.mode === 'sqft' ? 'Labour (' + qfmt(num(job.area)) + ' sq ft)' : 'Labour';
+  return `<div><span>Material</span><b>${money(c.material)}</b></div>
+    ${c.labour ? `<div><span>${lab}</span><b>${money(c.labour)}</b></div>` : ''}
+    ${c.other ? `<div><span>Other charges</span><b>${money(c.other)}</b></div>` : ''}
+    ${c.discount ? `<div><span>Discount</span><b>− ${money(c.discount)}</b></div>` : ''}
+    <div class="grand"><span>Total</span><span>${money(c.total)}</span></div>`;
+}
+function paperHTML(job, d) {
+  const prices = job.cost.prices !== false, st = S.settings, byRoom = ui.mode === 'room';
+  const cols = prices && !byRoom ? 4 : 2;
+  const qcell = (q, it) => `<td class="n"><b>${qfmt(q)}</b> <span class="mute small">${esc(unitOf(it))}</span></td>`;
+  let body;
+  if (byRoom) {
+    body = job.rooms.map(r => {
+      const its = ITEMS.filter(it => r.items[it.id]); if (!its.length) return '';
+      return `<tr class="catrow"><td colspan="2">${esc(r.name)}${r.floor ? ', ' + esc(r.floor) : ''}</td></tr>`
+        + its.map(it => `<tr><td>${esc(it.name)}</td>${qcell(r.items[it.id], it)}</tr>`).join('')
+        + (r.notes ? `<tr><td colspan="2" class="mute small">Note: ${esc(r.notes)}</td></tr>` : '');
+    }).join('');
+  } else {
+    body = CATS.map(c => {
+      const its = ITEMS.filter(it => it.cat === c.id && d.tot[it.id]); if (!its.length) return '';
+      return `<tr class="catrow" style="--cat:var(--c-${c.id})"><td colspan="${cols}">${esc(c.name)}</td></tr>` + its.map(it => {
+        const r = num(S.rates[it.id]), q = d.tot[it.id];
+        return `<tr><td>${esc(it.name)}</td>${qcell(q, it)}${prices
+          ? `<td class="n"><input class="rate" id="rt_${it.id}" data-rate="${it.id}" type="number" inputmode="decimal" min="0" step="any" value="${r || ''}" placeholder="rate" aria-label="Rate for ${esc(it.name)}"></td><td class="n" id="amt_${it.id}">${r ? qfmt(Math.round(r * q)) : ''}</td>` : ''}</tr>`;
+      }).join('');
+    }).join('');
+  }
+  const size = [job.marla ? job.marla + ' marla' : '', num(job.area) ? qfmt(num(job.area)) + ' sq ft' : '', job.floors ? job.floors + (job.floors > 1 ? ' floors' : ' floor') : ''].filter(Boolean).join(', ');
+  const who = [st.person, st.phone, st.addr].filter(Boolean).join(' · ');
+  return `<article class="paper" id="paper">
+    <div class="rhead">
+      <div><h2>${esc(st.biz || 'Electrical work')}</h2>${who ? `<p class="small">${esc(who)}</p>` : '<p class="small mute noprint">Add your business name and phone in Settings.</p>'}</div>
+      <div><span class="tag">${prices ? 'Estimate' : 'Material list'}</span><p class="small mute">Ref ${refOf(job)}<br>${dateStr(Date.now())}</p></div>
+    </div>
+    <div class="rmeta">
+      <div><span>Client</span>${esc(job.client)}</div>
+      ${job.phone ? `<div><span>Phone</span>${esc(job.phone)}</div>` : ''}
+      ${job.addr ? `<div><span>Site</span>${esc(job.addr)}</div>` : ''}
+      <div><span>Work</span>${esc(JOB_TYPES[job.type] || '')}</div>
+      ${size ? `<div><span>Size</span>${esc(size)}</div>` : ''}
+      <div><span>Points</span>${d.cost.points}</div>
+    </div>
+    <div class="tblw"><table>
+      <thead><tr><th>Item</th><th class="n">Qty</th>${cols === 4 ? '<th class="n">Rate</th><th class="n">Amount</th>' : ''}</tr></thead>
+      <tbody>${body}</tbody></table></div>
+    ${prices ? `<p class="small mute">Rates and amounts are in rupees.</p><div class="totals" id="totals">${totalsHTML(job, d)}</div>` : ''}
+    <div class="stack"><h3>Load</h3>${loadHTML(d.lc)}<p class="small mute">Load, breaker and cable sizes are planning figures. Confirm them on site before buying.</p></div>
+    ${st.terms ? `<p class="small">${esc(st.terms)}</p>` : ''}
+    <div class="sign"><span>Electrician</span><span>Client</span></div>
+  </article>`;
+}
+function vReport() {
+  const job = J(); if (!job) return needJob();
+  const d = reportData(job);
+  if (!Object.keys(d.tot).some(id => ITEM[id])) return `<div class="stack"><h2>Report</h2><p class="mute">Nothing is counted in this job yet. Count the points in Survey, or make a first list in Estimate.</p>
+    <div class="row wrap"><button type="button" class="btn primary" data-act="tab" data-tab="survey">Go to Survey</button><button type="button" class="btn" data-act="tab" data-tab="estimate">Go to Estimate</button></div></div>`;
+  const c = job.cost, prices = c.prices !== false;
+  const rateLabel = { point: 'Rate for each point (Rs)', sqft: 'Rate for each sq ft (Rs)', lump: 'Labour amount (Rs)', none: 'Rate' }[c.mode] || 'Rate';
+  const ni = (label, key, ph) => `<label class="fld"><span>${label}</span><input id="c_${key}" data-cost="${key}" type="number" inputmode="decimal" min="0" step="any" value="${esc(c[key])}"${ph != null ? ` placeholder="${ph}"` : ''}></label>`;
+  return `<div class="stack">
+    <div class="noprint stack">
+      <div class="row wrap between"><h2>Report</h2>
+        <div class="seg" role="group" aria-label="Report layout"><button type="button" class="${ui.mode === 'item' ? 'on' : ''}" data-act="mode" data-m="item">By item</button><button type="button" class="${ui.mode === 'room' ? 'on' : ''}" data-act="mode" data-m="room">By room</button></div></div>
+      ${sugHTML(d)}
+      <section class="card stack"><h3>Costing</h3>
+        <label class="check"><input type="checkbox" id="c_prices" data-cost="prices"${prices ? ' checked' : ''}><span>Show rates and amounts on the report</span></label>
+        <div class="grid2">
+          <label class="fld"><span>Labour is charged</span><select id="c_mode" data-cost="mode">${[['point', 'For each point'], ['sqft', 'For each sq ft'], ['lump', 'One amount'], ['none', 'Not on this report']].map(o => `<option value="${o[0]}"${c.mode === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select></label>
+          ${c.mode === 'none' ? '' : ni(rateLabel, 'rate')}
+          ${c.mode === 'point' ? ni('Points (counted ' + d.cost.auto + ')', 'points', d.cost.auto) : ''}
+          ${ni('Other charges (Rs)', 'other')}${ni('Discount (Rs)', 'discount')}
+        </div>
+        ${c.mode === 'sqft' && !num(job.area) ? '<p class="note warn">Enter the covered area in the job details to charge by sq ft.</p>' : ''}
+        <p class="note warn" id="unpriced"${d.cost.unpriced && prices ? '' : ' hidden'}>${unpricedText(d)}</p>
+      </section>
+      <div class="row wrap" id="shareRow">${shareHTML(job, d)}</div>
+      ${FRAMED ? '<p class="mute small">Print to PDF and CSV download appear once the app runs on your own Vercel address.</p>' : ''}
+    </div>
+    ${paperHTML(job, d)}
+  </div>`;
+}
+const unpricedText = d => d.cost.unpriced + (d.cost.unpriced === 1 ? ' item has' : ' items have') + ' no rate yet. Type the rates in the table below, or in the Rates tab.';
+function paintTotals() {
+  const job = J(); if (!job || tab !== 'report') return;
+  const d = reportData(job), prices = job.cost.prices !== false;
+  for (const id in d.tot) { const el = document.getElementById('amt_' + id); if (el) { const r = num(S.rates[id]); el.textContent = r ? qfmt(Math.round(r * d.tot[id])) : ''; } }
+  const t = $('#totals'); if (t) t.innerHTML = totalsHTML(job, d);
+  const s = $('#shareRow'); if (s) s.innerHTML = shareHTML(job, d);
+  const u = $('#unpriced'); if (u) { u.hidden = !(d.cost.unpriced && prices); u.textContent = unpricedText(d); }
+}
+function csvText(job) {
+  const d = reportData(job), rows = [['Group', 'Item', 'Qty', 'Unit', 'Rate', 'Amount']];
+  CATS.forEach(c => ITEMS.filter(it => it.cat === c.id && d.tot[it.id]).forEach(it => {
+    const r = num(S.rates[it.id]), q = d.tot[it.id];
+    rows.push([c.name, it.name, q, unitOf(it), r || '', r ? Math.round(r * q) : '']);
+  }));
+  rows.push([], ['', 'Material', '', '', '', Math.round(d.cost.material)], ['', 'Labour', '', '', '', Math.round(d.cost.labour)], ['', 'Total', '', '', '', Math.round(d.cost.total)]);
+  return '﻿' + rows.map(r => r.map(v => { v = String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',')).join('\r\n');
+}
+function download(name, text, mime) {
+  const a = document.createElement('a'), url = URL.createObjectURL(new Blob([text], { type: mime }));
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+const fileSlug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'job';
+
+/* ---------- Rates ---------- */
+function ratesTable() {
+  const q = ui.rq.trim().toLowerCase();
+  const body = CATS.map(c => {
+    const its = ITEMS.filter(it => it.cat === c.id && (!q || it.name.toLowerCase().includes(q) || (it.al || []).some(a => a.includes(q)))); if (!its.length) return '';
+    return `<tr class="catrow" style="--cat:var(--c-${c.id})"><td colspan="3">${esc(c.name)}</td></tr>` + its.map(it =>
+      `<tr><td>${esc(it.name)}${it.custom ? ` <button type="button" class="btn danger" data-act="customDel" data-id="${it.id}">Remove</button>` : ''}</td><td class="mute small">for each ${esc(UNIT1[it.unit] || it.unit)}</td>
+       <td class="n"><input class="rate" id="r_${it.id}" data-rate="${it.id}" type="number" inputmode="decimal" min="0" step="any" value="${num(S.rates[it.id]) || ''}" placeholder="Rs" aria-label="Rate for ${esc(it.name)}"></td></tr>`).join('');
+  }).join('');
+  return body ? `<table><thead><tr><th>Item</th><th>Unit</th><th class="n">Your rate (Rs)</th></tr></thead><tbody>${body}</tbody></table>` : '<p class="mute">No item matches.</p>';
+}
+function vRates() {
+  const n = Object.keys(S.rates).filter(id => ITEM[id] && num(S.rates[id]) > 0).length;
+  return `<div class="stack">
+    <div><h2>Your rates</h2><p class="mute">Type each rate once. It stays on this phone and is used in every report. ${n} of ${ITEMS.length} items have a rate${S.ratesAt ? ', last changed ' + dateStr(S.ratesAt) : ''}.</p></div>
+    <input class="in" type="search" id="rq" placeholder="Search item" value="${esc(ui.rq)}" autocomplete="off" aria-label="Search item">
+    <div class="card tblw" id="ratesTbl">${ratesTable()}</div>
+    <div><button type="button" class="btn" data-act="custom">Add your own item</button></div>
+  </div>`;
+}
+
+/* ---------- Settings ---------- */
+function sheetSettings() {
+  const s = S.settings;
+  const opt = (v, t, cur) => `<option value="${v}"${cur === v ? ' selected' : ''}>${t}</option>`;
+  openSheet('Settings', `
+    <h3>On your report</h3>
+    <div class="grid2">
+      <label class="fld"><span>Business name</span><input id="s_biz" value="${esc(s.biz)}"></label>
+      <label class="fld"><span>Your name</span><input id="s_person" value="${esc(s.person)}"></label>
+      <label class="fld"><span>Phone</span><input id="s_phone" type="tel" inputmode="tel" value="${esc(s.phone)}"></label>
+      <label class="fld"><span>Address</span><input id="s_addr" value="${esc(s.addr)}"></label>
+    </div>
+    <label class="fld"><span>Terms shown at the bottom</span><textarea id="s_terms">${esc(s.terms)}</textarea></label>
+    <h3>Working</h3>
+    <div class="grid2">
+      <label class="fld"><span>Share of load running together (%)</span><input id="s_demand" type="number" inputmode="numeric" min="10" max="100" value="${esc(s.demand)}"></label>
+      <label class="fld"><span>GPT answers in</span><select id="s_aiLang">${opt('English', 'English', s.aiLang)}${opt('Roman Urdu', 'Roman Urdu', s.aiLang)}${opt('Urdu', 'Urdu', s.aiLang)}</select></label>
+      <label class="fld"><span>Voice typing language</span><select id="s_voiceLang">${opt('ur-PK', 'Urdu', s.voiceLang)}${opt('en-US', 'English', s.voiceLang)}</select></label>
+      <label class="fld"><span>GPT access PIN</span><input id="s_pin" value="${esc(s.pin)}" autocomplete="off"></label>
+    </div>
+    <label class="check"><input type="checkbox" id="s_urdu"${s.urdu ? ' checked' : ''}><span>Show Urdu names on the item buttons</span></label>
+    <button type="button" class="btn primary block" data-act="setSave">Save</button>
+    <h3>Backup</h3>
+    <p class="mute small">Jobs and rates are stored in this browser only. Keep a backup file so a lost or reset phone does not lose them.</p>
+    <div class="row wrap">
+      ${FRAMED ? '' : '<button type="button" class="btn" data-act="backup">Download backup</button>'}
+      <label class="btn" for="s_file">Restore from file</label><input id="s_file" type="file" accept="application/json,.json" hidden>
+      <button type="button" class="btn danger" data-act="resetAll">Erase everything</button>
+    </div>`);
+}
+function restoreFile(input) {
+  const f = input.files && input.files[0]; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    try {
+      const s = JSON.parse(rd.result);
+      if (!s || !Array.isArray(s.jobs)) throw new Error('bad');
+      localStorage.setItem(KEY, JSON.stringify(s));
+      S = loadState(); buildCatalog(S.custom); closeSheet(); go('jobs'); toast('Backup restored.');
+    } catch (e) { toast('That file is not a PointBook backup.'); }
+  };
+  rd.readAsText(f);
+}
+
+/* ---------- actions ---------- */
+const A = {
+  tab: el => go(el.dataset.tab),
+  close: () => closeSheet(),
+  confirmYes: () => { const fn = ui.confirm; ui.confirm = null; closeSheet(); if (fn) fn(); },
+  settings: () => sheetSettings(),
+  install: () => { if (ui.install) { ui.install.prompt(); ui.install = null; render(); } },
+
+  newJob: () => sheetJob(null),
+  editJob: el => sheetJob(S.jobs.find(j => j.id === el.dataset.id)),
+  openJob: el => { S.cur = el.dataset.id; go('survey'); },
+  openReport: el => { S.cur = el.dataset.id; go('report'); },
+  saveJob: el => {
+    const p = { client: $('#j_client').value.trim() || 'New job', phone: $('#j_phone').value.trim(), addr: $('#j_addr').value.trim(), marla: $('#j_marla').value, area: $('#j_area').value,
+      floors: Math.max(1, Math.round(num($('#j_floors').value)) || 1), type: $('#j_type').value };
+    let job = S.jobs.find(j => j.id === el.dataset.id);
+    if (job) { Object.assign(job, p); if (job.est.inp) { job.est.inp.area = p.area; job.est.inp.floors = p.floors; } touch(job); closeSheet(); render(); }
+    else { job = newJob(p); S.jobs.push(job); S.cur = job.id; ui.review = null; save(); closeSheet(); go('survey'); }
+  },
+  dupJob: el => {
+    const src = S.jobs.find(j => j.id === el.dataset.id); if (!src) return;
+    const j = JSON.parse(JSON.stringify(src));
+    j.id = uid(); j.client = src.client + ' (copy)'; j.created = j.updated = Date.now(); delete j.sample;
+    j.rooms.forEach(r => { r.id = uid(); }); j.curRoom = j.rooms[0] ? j.rooms[0].id : null;
+    S.jobs.push(j); save(); render(); toast('Job copied.');
+  },
+  delJob: el => {
+    const j = S.jobs.find(x => x.id === el.dataset.id); if (!j) return;
+    confirmSheet('Delete this job?', '“' + j.client + '” and its count will be removed from this phone.', 'Delete job', () => {
+      S.jobs = S.jobs.filter(x => x.id !== j.id); if (S.cur === j.id) S.cur = S.jobs[0] ? S.jobs[0].id : null; save(); render();
+    });
+  },
+
+  room: el => { const job = J(); job.curRoom = el.dataset.id; save(); render(); },
+  addRoom: () => sheetAddRoom(),
+  mkRoom: el => {
+    const job = J(); if (!job) return;
+    const type = el.dataset.type, t = TEMPLATES[type], fl = $('#r_floor'), tp = $('#r_tpl');
+    if (fl) ui.floor = fl.value; if (tp) ui.tpl = tp.checked;
+    const room = { id: uid(), name: nextRoomName(job, type), type, floor: fl ? fl.value : '', notes: '', items: tp && tp.checked ? Object.assign({}, t.items) : {} };
+    job.rooms.push(room); job.curRoom = room.id; touch(job); closeSheet(); render();
+  },
+  roomMenu: () => sheetRoom(),
+  roomSave: () => {
+    const job = J(), room = R(job); if (!room) return;
+    room.name = $('#rm_name').value.trim() || room.name; room.floor = $('#rm_floor').value; room.notes = $('#rm_notes').value.trim();
+    touch(job); closeSheet(); render();
+  },
+  roomTpl: () => {
+    const job = J(), room = R(job), t = TEMPLATES[room.type];
+    if (!t || !Object.keys(t.items).length) { toast('No typical list for this kind of room.'); return; }
+    for (const k in t.items) if (!room.items[k]) room.items[k] = t.items[k];
+    touch(job); closeSheet(); render(); toast('Typical items added. Correct the numbers as you look around.');
+  },
+  roomDup: () => {
+    const job = J(), room = R(job); if (!room) return;
+    const c = { id: uid(), name: nextRoomName(job, room.type), type: room.type, floor: room.floor, notes: '', items: Object.assign({}, room.items) };
+    job.rooms.push(c); job.curRoom = c.id; touch(job); closeSheet(); render(); toast('Room copied as ' + c.name + '.');
+  },
+  roomClear: () => { const job = J(), room = R(job); confirmSheet('Clear this room?', 'All counts in ' + room.name + ' go back to zero.', 'Clear counts', () => { room.items = {}; touch(job); render(); }); },
+  roomDel: () => {
+    const job = J(), room = R(job);
+    confirmSheet('Delete this room?', room.name + ' and its counts will be removed.', 'Delete room', () => {
+      job.rooms = job.rooms.filter(r => r.id !== room.id); job.curRoom = job.rooms[0] ? job.rooms[0].id : null; touch(job); render();
+    });
+  },
+
+  inc: el => bump(el.dataset.id, 1),
+  dec: el => bump(el.dataset.id, -1),
+  qty: el => sheetQty(el.dataset.id),
+  qstep: el => { const i = $('#qv'); if (!i) return; i.value = el.dataset.d === 'clear' ? 0 : Math.max(0, Math.round((num(i.value) + num(el.dataset.d)) * 100) / 100); },
+  qsave: () => { const i = $('#qv'), id = ui.qid; if (!i || !id) return; const v = num(i.value); closeSheet(); bump(id, 0, v); if (!document.querySelector('#grid .tile[data-id="' + id + '"]')) paintGrid(); },
+  cat: el => { ui.cat = el.dataset.cat; ui.q = ''; render(); },
+  custom: () => sheetCustom(tab === 'survey' ? ui.q : ''),
+  customSave: () => {
+    const name = $('#ci_name').value.trim(); if (!name) { toast('Give the item a name.'); return; }
+    if (ITEMS.some(it => it.name.toLowerCase() === name.toLowerCase())) { toast('An item with this name is already in the list.'); return; }
+    const cat = $('#ci_cat').value, pt = $('#ci_pt').checked ? 1 : 0;
+    S.custom.push({ id: 'c_' + uid(), name: name.slice(0, 60), cat, unit: $('#ci_unit').value, w: num($('#ci_w').value), pt, kind: cat === 'light' && pt ? 'light' : '' });
+    buildCatalog(S.custom); ui.cat = cat; ui.q = ''; save(); closeSheet(); render(); toast(name + ' added to ' + CATS.find(c => c.id === cat).name + '.');
+  },
+  customDel: el => {
+    const it = ITEM[el.dataset.id]; if (!it) return;
+    confirmSheet('Remove this item?', it.name + ' will be removed from your list and from every job.', 'Remove item', () => {
+      S.custom = S.custom.filter(c => c.id !== it.id); S.jobs.forEach(j => j.rooms.forEach(r => { delete r.items[it.id]; })); delete S.rates[it.id];
+      buildCatalog(S.custom); save(); render();
+    });
+  },
+
+  quick: () => sheetQuick(),
+  qaRead: () => {
+    const r = parseLocal($('#qa_text').value);
+    ui.parsed = { items: r.items.map(x => ({ id: x.id, name: ITEM[x.id].name, qty: x.qty })), unclear: r.unclear };
+    $('#qa_out').innerHTML = parsedHTML();
+  },
+  qaAI: async el => {
+    const text = $('#qa_text').value.trim(); if (!text) { toast('Type or speak the list first.'); return; }
+    setBusy(el, 'Asking GPT');
+    try {
+      const res = await callAI('parse', { text: text.slice(0, 4000), catalog: catalogForAI() });
+      ui.parsed = { items: (res.items || []).filter(x => num(x.qty) > 0).map(x => ({ id: x.id && ITEM[x.id] ? x.id : null, name: x.id && ITEM[x.id] ? ITEM[x.id].name : String(x.name || 'Item'), cat: x.cat, unit: x.unit, qty: num(x.qty) })), unclear: res.unclear || [] };
+    } catch (e) { toast(e.message + ' Reading the list without GPT.'); const r = parseLocal(text); ui.parsed = { items: r.items.map(x => ({ id: x.id, name: ITEM[x.id].name, qty: x.qty })), unclear: r.unclear }; }
+    clearBusy(el);
+    const o = $('#qa_out'); if (o) o.innerHTML = parsedHTML();
+  },
+  qaAdd: () => {
+    const job = J(), room = R(job), p = ui.parsed; if (!room || !p) return;
+    let n = 0;
+    p.items.forEach((x, i) => {
+      const c = $('#qa_c' + i), q = num($('#qa_q' + i).value); if (!c || !c.checked || q <= 0) return;
+      const id = ensureItem(x); room.items[id] = Math.round((num(room.items[id]) + q) * 100) / 100; S.usage[id] = (S.usage[id] || 0) + 1; n++;
+    });
+    ui.parsed = null; touch(job); closeSheet(); render(); toast(n + (n === 1 ? ' item' : ' items') + ' added to ' + room.name + '.');
+  },
+  mic: () => {
+    if (rec) { stopMic(); micLabel(false); return; }
+    try {
+      rec = new SR(); rec.lang = S.settings.voiceLang || 'ur-PK'; rec.continuous = true; rec.interimResults = false;
+      rec.onresult = e => {
+        let t = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) t += e.results[i][0].transcript.trim() + '\n';
+        const ta = $('#qa_text'); if (ta && t) ta.value += (ta.value && !/\n$/.test(ta.value) ? '\n' : '') + t;
+      };
+      rec.onerror = e => toast(e.error === 'not-allowed' ? 'Allow the microphone for this site, then try again.' : 'Voice typing stopped. Try again or use the keyboard.');
+      rec.onend = () => { rec = null; micLabel(false); };
+      rec.start(); micLabel(true);
+    } catch (e) { rec = null; toast('Voice typing is not available in this browser.'); }
+  },
+
+  preset: el => { const job = J(), p = PRESETS[el.dataset.k]; if (!job || !p) return; Object.assign(estInp(job), Object.keys(p).reduce((o, k) => { o[k] = String(p[k]); return o; }, {})); job.area = String(p.area); job.floors = p.floors; touch(job); render(); },
+  estRun: () => { const job = J(), r = runRules(job); if (!r) return; job.est.res = r; touch(job); const o = $('#estOut'); o.innerHTML = estHTML(job); o.scrollIntoView(); },
+  estAI: async el => {
+    const job = J(), base = runRules(job); if (!base) return;
+    const i = estInp(job);
+    setBusy(el, 'Asking GPT');
+    try {
+      const res = await callAI('estimate', {
+        inputs: { job_type: JOB_TYPES[job.type] || job.type, plot_marla: job.marla || '', covered_area_sqft: i.area, floors: i.floors, bedrooms: i.beds, bathrooms: i.baths, kitchens: i.kitchens,
+          lounges: i.lounges, drawing_rooms: i.drawing, dining_rooms: i.dining, ac_points: i.acs, electric_geysers: i.geysers, water_pumps: i.pumps, finish: i.grade, supply_preference: i.phase,
+          load_told_by_client_kw: i.knownKw, meter_to_db_m: i.meterDist, ups_wiring: !!i.ups, solar_provision: !!i.solar, notes: String(i.notes || '').slice(0, 1500) },
+        baseline: base.list.map(x => ({ id: x.id, qty: x.qty })),
+        baseline_load: { connected_kw: +base.load.connected.toFixed(1), demand_kw: +base.load.demand.toFixed(1), phase: base.load.phase, main_breaker_a: base.load.breaker },
+        catalog: catalogForAI()
+      });
+      job.est.res = fromAI(res, base);
+    } catch (e) { job.est.res = base; toast(e.message + ' Showing the quick estimate.'); }
+    touch(job); render(); const o = $('#estOut'); if (o) o.scrollIntoView();
+  },
+  estUse: () => {
+    const job = J(); if (!job || !job.est.res) return;
+    if (!Object.keys(totalsOf(job)).length) { applyEstimate(true); return; }
+    openSheet('This job already has a count', `<p>Add the estimate as extra rooms, or replace everything counted so far?</p>
+      <div class="row wrap"><button type="button" class="btn primary" data-act="estApply" data-mode="add">Add as extra rooms</button><button type="button" class="btn danger" data-act="estApply" data-mode="replace">Replace everything</button><button type="button" class="btn" data-act="close">Cancel</button></div>`);
+  },
+  estApply: el => { closeSheet(); applyEstimate(el.dataset.mode === 'replace'); },
+
+  mode: el => { ui.mode = el.dataset.m; render(); },
+  sugAdd: el => { const job = J(), g = generalRoom(job), id = el.dataset.id; g.items[id] = num(g.items[id]) + num(el.dataset.q); touch(job); render(); },
+  sugAll: () => { const job = J(), d = reportData(job), g = generalRoom(job); d.sug.forEach(s => { g.items[s.id] = num(g.items[s.id]) + (s.qty - s.have); }); touch(job); render(); toast(d.sug.length + ' items added to ' + g.name + '.'); },
+  aiReview: async el => {
+    const job = J(), d = reportData(job), ids = Object.keys(d.tot).filter(id => ITEM[id]);
+    setBusy(el, 'Asking GPT');
+    try {
+      const res = await callAI('review', {
+        job: { job_type: JOB_TYPES[job.type] || job.type, covered_area_sqft: job.area || '', floors: job.floors, plot_marla: job.marla || '' },
+        rooms: job.rooms.map(r => ({ name: r.name, floor: r.floor || '', notes: String(r.notes || '').slice(0, 300), items: Object.keys(r.items).filter(id => ITEM[id]).map(id => ({ id, qty: r.items[id] })) })),
+        totals: ids.map(id => ({ id, name: ITEM[id].name, qty: d.tot[id], unit: ITEM[id].unit })),
+        load: { connected_kw: +d.lc.connected.toFixed(1), demand_kw: +d.lc.demand.toFixed(1), phase: d.lc.phase, main_breaker_a: d.lc.breaker },
+        app_suggestions: d.sug.map(s => ({ id: s.id, qty: s.qty - s.have, reason: s.why })),
+        catalog: catalogForAI()
+      });
+      ui.review = { job: job.id, summary: res.summary || '', missing: (res.missing || []).filter(x => num(x.qty) > 0), warnings: res.warnings || [], tips: res.tips || [] };
+    } catch (e) { toast(e.message); }
+    render();
+  },
+  rvAdd: el => {
+    const job = J(), rv = ui.review, x = rv && rv.missing[+el.dataset.i]; if (!x) return;
+    const g = generalRoom(job), id = ensureItem(x); g.items[id] = num(g.items[id]) + num(x.qty);
+    rv.missing.splice(+el.dataset.i, 1); touch(job); render();
+  },
+  copyList: async () => {
+    const job = J(), text = listText(job, reportData(job), job.cost.prices !== false);
+    try { await navigator.clipboard.writeText(text); toast('List copied. Paste it in WhatsApp or a message.'); }
+    catch (e) { openSheet('Copy this list', `<textarea class="in" rows="12" readonly data-focus aria-label="List text">${esc(text)}</textarea><p class="mute small">Select the text and copy it.</p>`); }
+  },
+  print: () => window.print(),
+  csv: () => { const job = J(); download('pointbook-' + fileSlug(job.client) + '.csv', csvText(job), 'text/csv;charset=utf-8'); },
+
+  setSave: () => {
+    const s = S.settings;
+    ['biz', 'person', 'phone', 'addr', 'terms', 'aiLang', 'voiceLang', 'pin'].forEach(k => { s[k] = $('#s_' + k).value.trim(); });
+    s.demand = Math.min(100, Math.max(10, Math.round(num($('#s_demand').value)) || 60)); s.urdu = $('#s_urdu').checked;
+    save(); closeSheet(); render(); toast('Settings saved.');
+  },
+  backup: () => download('pointbook-backup-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(S), 'application/json'),
+  resetAll: () => confirmSheet('Erase everything?', 'All jobs, rates and your own items on this phone will be deleted. Download a backup first if you may need them.', 'Erase everything', () => {
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    S = loadState(); buildCatalog(S.custom); ui.review = null; go('jobs');
+  })
+};
+
+/* ---------- events ---------- */
+document.addEventListener('click', e => {
+  if (e.target.id === 'sheet') { closeSheet(); return; }
+  const el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
+  const fn = A[el.dataset.act]; if (fn) fn(el, e);
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet();
+  if (e.key === 'Enter' && e.target.id === 'qv') { e.preventDefault(); A.qsave(); }
+});
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'q') { ui.q = t.value; paintGrid(); document.querySelectorAll('#cats .cat').forEach(c => c.classList.toggle('on', !ui.q && c.dataset.cat === ui.cat)); }
+  else if (t.id === 'rq') { ui.rq = t.value; $('#ratesTbl').innerHTML = ratesTable(); }
+});
+document.addEventListener('change', e => {
+  const t = e.target, job = J();
+  if (t.dataset.rate) {
+    const v = num(t.value); if (v > 0) S.rates[t.dataset.rate] = v; else delete S.rates[t.dataset.rate];
+    S.ratesAt = Date.now(); save(); paintTotals();
+  } else if (t.dataset.est && job) {
+    const k = t.dataset.est; estInp(job)[k] = t.type === 'checkbox' ? t.checked : t.value;
+    if (k === 'area') job.area = t.value;
+    if (k === 'floors' && num(t.value) >= 1) job.floors = Math.round(num(t.value));
+    touch(job);
+  } else if (t.dataset.cost && job) {
+    job.cost[t.dataset.cost] = t.type === 'checkbox' ? t.checked : t.value; touch(job); render();
+  } else if (t.id === 's_file') restoreFile(t);
+});
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); ui.install = e; if (tab === 'jobs') render(); });
+
+render();
+if (!FRAMED && 'serviceWorker' in navigator && location.protocol === 'https:') { navigator.serviceWorker.register('sw.js').catch(() => {}); }
+</script>
+</body>
+</html>
