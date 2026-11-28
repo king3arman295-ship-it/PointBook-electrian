@@ -7,15 +7,20 @@
      estimate  site details + a rule-based baseline  ->  final list of material, load, warnings
      review    the counted list, room by room        ->  missing items, warnings, tips
      parse     a typed or dictated note              ->  items with quantities
+     prices    up to 40 items (id, name, unit)       ->  today's rate in PKR for each item found on the web, with its source page
+               (uses the Responses API with the web search tool)
 
    The OpenAI key stays on the server. Set these in Vercel > Project > Settings > Environment Variables:
      OPENAI_API_KEY   required
      OPENAI_MODEL     optional, default gpt-5.4-mini
-     OPENAI_BASE_URL  optional, default https://api.openai.com/v1 (any OpenAI-compatible endpoint works)
+     OPENAI_BASE_URL  optional, default https://api.openai.com/v1 (any OpenAI-compatible endpoint works;
+                      the price search needs the /responses endpoint with web search, which OpenAI itself has)
+     OPENAI_PRICE_MODEL optional, the model for the price search, default the same as OPENAI_MODEL
      APP_PIN          optional. When set, the page must send the same PIN (Settings > GPT access PIN),
                       so strangers who find the address cannot spend your credits. */
 
 const MODEL = process.env.OPENAI_MODEL || 'gpt-5.4-mini';
+const PRICE_MODEL = process.env.OPENAI_PRICE_MODEL || MODEL;   // must be a model that can use the web search tool
 const BASE = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
 const MAX_BODY = 80000;
 const CATS = ['sheet', 'switch', 'light', 'db', 'wire', 'pipe', 'lv', 'hw'];
@@ -93,6 +98,80 @@ function userPrompt(task, b) {
   return '';
 }
 
+/* ---- prices: a web search for today's rates in Pakistan ---- */
+const PRICE_SYSTEM = [
+  'You look up current retail prices of electrical material in Pakistan for an electrician.',
+  'Use the web search tool. Only report a price you actually found on a web page, with that page as the source. Never guess or estimate a price.',
+  'Prices are in Pakistani rupees (PKR) for one unit as described. Reply with one JSON object and nothing else.'
+].join(' ');
+
+function pricePrompt(b) {
+  const items = (Array.isArray(b.items) ? b.items : []).slice(0, 40)
+    .map(x => str(x && x.id, 40) + '|' + str(x && x.name, 80) + '|' + str(x && x.unit, 10)).join('\n');
+  const city = str(b.city, 40);
+  return [
+    'TASK: prices',
+    'Find the current retail price in Pakistan' + (city ? ' (in or near ' + city + ')' : '') + ' of each item below, in PKR.',
+    'Use recent Pakistani sources: online electrical shops, market rate lists, distributor price lists. Prefer prices from the last 3 months.',
+    'Price exactly one unit: pc = one piece, coil = one 90 m coil, m = one metre, length = one 10 ft PVC pipe, way = one way of comb busbar,',
+    'box = one box, roll = one roll, packet = one packet, tin = one tin, set = one set.',
+    'Take one common mid-range brand that electricians use unless the item name says otherwise, and name it. Do not average cheap and premium brands.',
+    'Leave out any item you cannot find a real price for.',
+    'Items (id|name|unit):', items,
+    'Return JSON in exactly this shape:',
+    '{"prices":[{"id":"id from the list","rate":0,"brand":"brand name or blank","source":"https URL of the page the price is from"}],"note":"one short sentence"}'
+  ].join('\n');
+}
+
+async function askWeb(key, user, tool) {
+  const r = await fetch(BASE + '/responses', {
+    method: 'POST',
+    headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: PRICE_MODEL, tools: [{ type: tool }], instructions: PRICE_SYSTEM, input: user }),
+    signal: AbortSignal.timeout(55000)
+  });
+  const j = await r.json().catch(() => null);
+  return { ok: r.ok, status: r.status, j };
+}
+
+/* The Responses API returns a list of output items; the answer is the output_text inside the message items. */
+function responseText(j) {
+  if (!j) return '';
+  if (typeof j.output_text === 'string') return j.output_text;
+  return (Array.isArray(j.output) ? j.output : []).filter(o => o && o.type === 'message')
+    .flatMap(o => Array.isArray(o.content) ? o.content : []).filter(c => c && c.type === 'output_text').map(c => c.text || '').join('\n');
+}
+
+function cleanPrices(o, asked) {
+  const ok = new Set(asked);
+  const seen = new Set();
+  const prices = (Array.isArray(o.prices) ? o.prices : []).map(p => {
+    const id = str(p && p.id, 40), rate = Math.round(Number(p && p.rate) * 100) / 100, source = str(p && p.source, 400);
+    if (!ok.has(id) || seen.has(id) || !isFinite(rate) || rate <= 0 || rate > 5000000 || !/^https?:\/\/\S+$/i.test(source)) return null;
+    seen.add(id);
+    return { id, rate, brand: str(p.brand, 60), source };
+  }).filter(Boolean);
+  return { prices, note: str(o.note, 300), as_of: new Date().toISOString().slice(0, 10) };
+}
+
+async function handlePrices(key, b, res) {
+  const asked = (Array.isArray(b.items) ? b.items : []).slice(0, 40).map(x => str(x && x.id, 40)).filter(Boolean);
+  if (!asked.length) return res.status(400).json({ error: 'No items to price.' });
+  const user = pricePrompt(b);
+  let r = await askWeb(key, user, 'web_search');
+  // Older accounts and models only know the preview name of the tool.
+  if (!r.ok && r.status === 400 && /web_search|tool/i.test(JSON.stringify(r.j || ''))) r = await askWeb(key, user, 'web_search_preview');
+  if (!r.ok) {
+    const why = r.j && r.j.error && r.j.error.message ? r.j.error.message : 'status ' + r.status;
+    return res.status(502).json({ error: 'The price search did not work: ' + str(why, 300) });
+  }
+  const text = responseText(r.j);
+  let out = null;
+  try { out = JSON.parse(text); } catch (e) { const m = String(text).match(/\{[\s\S]*\}/); try { out = m ? JSON.parse(m[0]) : null; } catch (e2) { out = null; } }
+  if (!out || typeof out !== 'object') return res.status(502).json({ error: 'The price search sent an answer that could not be read. Try again.' });
+  return res.status(200).json(cleanPrices(out, asked));
+}
+
 function item(x) {
   if (!x || typeof x !== 'object') return null;
   const qty = Number(x.qty);
@@ -149,6 +228,13 @@ module.exports = async function handler(req, res) {
   if (json(b, MAX_BODY + 10).length > MAX_BODY) return res.status(413).json({ error: 'The list is too long to send in one go.' });
 
   const task = String(b.task || '');
+  if (task === 'prices') {
+    try { return await handlePrices(key, b, res); }
+    catch (e) {
+      const slow = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
+      return res.status(slow ? 504 : 502).json({ error: slow ? 'The price search took too long. Try fewer items.' : 'Could not reach OpenAI for prices. Try again.' });
+    }
+  }
   const user = userPrompt(task, b);
   if (!user) return res.status(400).json({ error: 'Unknown task.' });
   const messages = [
