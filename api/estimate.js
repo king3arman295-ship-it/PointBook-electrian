@@ -20,7 +20,9 @@
                       so strangers who find the address cannot spend your credits. */
 
 const MODEL = process.env.OPENAI_MODEL || 'gpt-5.4-mini';
-const PRICE_MODEL = process.env.OPENAI_PRICE_MODEL || MODEL;   // must be a model that can use the web search tool
+// Only the host name of the AI service (never the key), so the page and the logs can say which service answers.
+const providerHost = () => { try { return new URL(BASE).hostname; } catch (e) { return ''; } };
+const PRICE_MODEL =process.env.OPENAI_PRICE_MODEL || MODEL;   // must be a model that can use the web search tool
 const BASE = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
 const MAX_BODY = 80000;
 const CATS = ['sheet', 'switch', 'light', 'db', 'wire', 'pipe', 'lv', 'hw'];
@@ -123,15 +125,19 @@ function pricePrompt(b) {
   ].join('\n');
 }
 
-async function askWeb(key, user, tool) {
-  const r = await fetch(BASE + '/responses', {
-    method: 'POST',
-    headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: PRICE_MODEL, tools: [{ type: tool }], instructions: PRICE_SYSTEM, input: user }),
-    signal: AbortSignal.timeout(55000)
+/* Each AI service runs web search its own way. A price is accepted only when the reply shows that a search really ran,
+   and, when the service lists the pages it read, only when the price's source is one of those sites. So a model that
+   ignores the search request cannot slip in made-up prices. */
+const urlsIn = v => { try { return JSON.stringify(v == null ? '' : v).match(/https?:\/\/[^\s"'\)<>\]]+/g) || []; } catch (e) { return []; } };
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+const errText = (r, label) => label + ': ' + str(r.j && r.j.error ? (r.j.error.message || r.j.error) : 'status ' + r.status, 160);
+
+async function post(key, path, body, ms) {
+  const r = await fetch(BASE + path, {
+    method: 'POST', headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(ms)
   });
-  const j = await r.json().catch(() => null);
-  return { ok: r.ok, status: r.status, j };
+  return { ok: r.ok, status: r.status, j: await r.json().catch(() => null) };
 }
 
 /* The Responses API returns a list of output items; the answer is the output_text inside the message items. */
@@ -141,13 +147,57 @@ function responseText(j) {
   return (Array.isArray(j.output) ? j.output : []).filter(o => o && o.type === 'message')
     .flatMap(o => Array.isArray(o.content) ? o.content : []).filter(c => c && c.type === 'output_text').map(c => c.text || '').join('\n');
 }
+const chatMsg = j => (j && j.choices && j.choices[0] && j.choices[0].message) || {};
 
-function cleanPrices(o, asked) {
-  const ok = new Set(asked);
+const SEARCHERS = {
+  // OpenAI (and services that copy its Responses API): the web_search tool, or its older preview name.
+  async responses(key, user, ms) {
+    let r = await post(key, '/responses', { model: PRICE_MODEL, tools: [{ type: 'web_search' }], instructions: PRICE_SYSTEM, input: user }, ms);
+    if (!r.ok && r.status === 400 && /web_search|tool/i.test(JSON.stringify(r.j || ''))) {
+      r = await post(key, '/responses', { model: PRICE_MODEL, tools: [{ type: 'web_search_preview' }], instructions: PRICE_SYSTEM, input: user }, ms);
+    }
+    if (!r.ok) return { err: errText(r, 'web search') };
+    const out = Array.isArray(r.j && r.j.output) ? r.j.output : [];
+    const calls = out.filter(o => o && /search/.test(o.type || ''));
+    const notes = out.filter(o => o && o.type === 'message').flatMap(o => (o.content || []).map(c => c && c.annotations));
+    return { text: responseText(r.j), searched: calls.length > 0, urls: urlsIn(calls).concat(urlsIn(notes)) };
+  },
+  // Groq: gpt-oss models have a built-in browser_search tool on chat completions.
+  async groq(key, user, ms) {
+    const r = await post(key, '/chat/completions', { model: PRICE_MODEL, tools: [{ type: 'browser_search' }], tool_choice: 'required',
+      messages: [{ role: 'system', content: PRICE_SYSTEM }, { role: 'user', content: user }] }, ms);
+    if (!r.ok) return { err: errText(r, 'browser search') };
+    const m = chatMsg(r.j), ran = m.executed_tools || m.tool_results || null;
+    return { text: m.content || '', searched: Array.isArray(ran) ? ran.length > 0 : !!ran, urls: urlsIn(ran) };
+  },
+  // OpenRouter: the "web" plugin; the pages used come back as url_citation annotations.
+  async openrouter(key, user, ms) {
+    const r = await post(key, '/chat/completions', { model: PRICE_MODEL, plugins: [{ id: 'web', max_results: 8 }],
+      messages: [{ role: 'system', content: PRICE_SYSTEM }, { role: 'user', content: user }] }, ms);
+    if (!r.ok) return { err: errText(r, 'web plugin') };
+    const m = chatMsg(r.j), cites = m.annotations || (r.j && r.j.citations) || null;
+    const urls = urlsIn(cites);
+    return { text: m.content || '', searched: urls.length > 0, urls };
+  }
+};
+function searchOrder() {
+  const h = providerHost();
+  if (/groq\.com$/.test(h)) return ['groq', 'responses'];
+  if (/openrouter\.ai$/.test(h)) return ['openrouter', 'responses'];
+  if (/openai\.com$/.test(h)) return ['responses'];
+  return ['responses', 'groq', 'openrouter'];
+}
+function parseJSON(text) {
+  try { return JSON.parse(text); } catch (e) { const m = String(text || '').match(/\{[\s\S]*\}/); try { return m ? JSON.parse(m[0]) : null; } catch (e2) { return null; } }
+}
+
+function cleanPrices(o, asked, hosts) {
+  const ok = new Set(asked), read = new Set(hosts || []);
   const seen = new Set();
   const prices = (Array.isArray(o.prices) ? o.prices : []).map(p => {
     const id = str(p && p.id, 40), rate = Math.round(Number(p && p.rate) * 100) / 100, source = str(p && p.source, 400);
     if (!ok.has(id) || seen.has(id) || !isFinite(rate) || rate <= 0 || rate > 5000000 || !/^https?:\/\/\S+$/i.test(source)) return null;
+    if (read.size && !read.has(hostOf(source))) return null;   // a source the search never opened
     seen.add(id);
     return { id, rate, brand: str(p.brand, 60), source };
   }).filter(Boolean);
@@ -157,19 +207,21 @@ function cleanPrices(o, asked) {
 async function handlePrices(key, b, res) {
   const asked = (Array.isArray(b.items) ? b.items : []).slice(0, 40).map(x => str(x && x.id, 40)).filter(Boolean);
   if (!asked.length) return res.status(400).json({ error: 'No items to price.' });
-  const user = pricePrompt(b);
-  let r = await askWeb(key, user, 'web_search');
-  // Older accounts and models only know the preview name of the tool.
-  if (!r.ok && r.status === 400 && /web_search|tool/i.test(JSON.stringify(r.j || ''))) r = await askWeb(key, user, 'web_search_preview');
-  if (!r.ok) {
-    const why = r.j && r.j.error && r.j.error.message ? r.j.error.message : 'status ' + r.status;
-    return res.status(502).json({ error: 'The price search did not work: ' + str(why, 300) });
+  const user = pricePrompt(b), end = Date.now() + 56000, errs = [];
+  for (const name of searchOrder()) {
+    const left = end - Date.now(); if (left < 8000) break;
+    let r;
+    try { r = await SEARCHERS[name](key, user, Math.min(48000, left - 1500)); }
+    catch (e) { errs.push(name + ': ' + (e && (e.name === 'TimeoutError' || e.name === 'AbortError') ? 'took too long' : 'could not connect')); continue; }
+    if (r.err) { errs.push(r.err); continue; }
+    if (!r.searched) { errs.push(name + ': the model answered without searching the web'); continue; }
+    const out = parseJSON(r.text);
+    if (!out || typeof out !== 'object') { errs.push(name + ': the answer could not be read'); continue; }
+    const hosts = [...new Set(r.urls.map(hostOf).filter(Boolean))];
+    return res.status(200).json(Object.assign(cleanPrices(out, asked, hosts), { via: name }));
   }
-  const text = responseText(r.j);
-  let out = null;
-  try { out = JSON.parse(text); } catch (e) { const m = String(text).match(/\{[\s\S]*\}/); try { out = m ? JSON.parse(m[0]) : null; } catch (e2) { out = null; } }
-  if (!out || typeof out !== 'object') return res.status(502).json({ error: 'The price search sent an answer that could not be read. Try again.' });
-  return res.status(200).json(cleanPrices(out, asked));
+  console.error('price search failed on ' + providerHost() + ' with ' + PRICE_MODEL + ': ' + errs.join(' | '));
+  return res.status(502).json({ error: 'The price search did not work on ' + (providerHost() || 'your AI service') + ' with ' + PRICE_MODEL + '. ' + str(errs.join(' | '), 400) });
 }
 
 function item(x) {
@@ -215,7 +267,7 @@ async function ask(key, messages, jsonMode) {
 module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const key = process.env.OPENAI_API_KEY;
-  if (req.method === 'GET') return res.status(200).json({ ok: true, ai: !!key, model: MODEL, pin: !!process.env.APP_PIN });
+  if (req.method === 'GET') return res.status(200).json({ ok: true, ai: !!key, model: MODEL, pin: !!process.env.APP_PIN, provider: providerHost() });
   if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST.' });
   if (!key) return res.status(503).json({ error: 'GPT is not switched on. Add OPENAI_API_KEY in Vercel and redeploy.' });
 

@@ -111,8 +111,8 @@ When you change `index.html`, raise the version in `sw.js` (`pointbook-v1` to `p
 | --- | --- | --- |
 | `OPENAI_API_KEY` | For the GPT buttons | Your OpenAI key. Stays on the server. |
 | `OPENAI_MODEL` | No | Model id. Default `gpt-5.4-mini`. |
-| `OPENAI_BASE_URL` | No | Default `https://api.openai.com/v1`. Any OpenAI-compatible endpoint works for estimates; the price search needs OpenAI's `/responses` endpoint with web search. |
-| `OPENAI_PRICE_MODEL` | No | Model for the price search. Default: the same as `OPENAI_MODEL`. It must be a model that can use the web search tool. |
+| `OPENAI_BASE_URL` | No | Default `https://api.openai.com/v1`. Any OpenAI-compatible endpoint works for estimates. The price search works with OpenAI (`web_search`), Groq (`browser_search` on the gpt-oss models) and OpenRouter (the `web` plugin); other services are tried in that order. |
+| `OPENAI_PRICE_MODEL` | No | Model for the price search. Default: the same as `OPENAI_MODEL`. It must be a model that can search the web on your service (on Groq: `openai/gpt-oss-120b` or `openai/gpt-oss-20b`). |
 | `APP_PIN` | No | If set, the phone must send the same PIN (Settings, GPT access PIN). Stops strangers who find your address from spending your credits. |
 
 Without a key the app still works. The quick estimate, the survey, the report and "Did you forget anything?" do not use GPT.
@@ -175,7 +175,7 @@ These are planning figures. Long runs, voltage drop and the supply company's rul
 | `estimate` | `inputs` (site details), `baseline` (rule-based list), `baseline_load`, `catalog` | `summary`, `load`, `items[]`, `warnings[]`, `assumptions[]` |
 | `review` | `job`, `rooms[]`, `totals[]`, `load`, `app_suggestions[]`, `catalog` | `summary`, `missing[]`, `warnings[]`, `tips[]` |
 | `parse` | `text`, `catalog` | `items[]`, `unclear[]` |
-| `prices` | `items[]` (up to 40 of `{ id, name, unit }`), `city` | `prices[]` of `{ id, rate, brand, source }`, `note`, `as_of`. Uses the Responses API with web search; a price without a source link is dropped. |
+| `prices` | `items[]` (up to 40 of `{ id, name, unit }`), `city` | `prices[]` of `{ id, rate, brand, source }`, `note`, `as_of`. Uses the web search of your AI service. A price is kept only when the reply shows a real search, and only with a source link from a page that search read. The app asks for 12 items at a time, two requests at once. |
 
 Each item is `{ id, name, cat, unit, qty, reason }`. `id` is a catalog id, or `null` for something new, which the app then adds as your own item.
 
@@ -209,7 +209,7 @@ Electricians can also add their own items inside the app without touching the co
 node tests/rules.test.js
 ```
 
-Reads Part 1 out of `index.html` and checks the list reader, the load, the suggested materials and the quick estimate against known answers.
+`rules.test.js` reads Part 1 out of `index.html` and checks the list reader, the load, the suggested materials and the quick estimate against known answers. `prices.test.js` checks the web price search against fake replies from OpenAI, Groq and OpenRouter, with no key and no network.
 
 ---
 

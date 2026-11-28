@@ -1218,17 +1218,28 @@ async function fetchPrices(ids, opt) {
   });
   if (!want.length) return { asked: 0, got: 0, err: '' };
   want.forEach(id => { S.rateInfo[id] = Object.assign({}, S.rateInfo[id], { tried: now }); });
-  const chunks = []; for (let i = 0; i < want.length; i += 30) chunks.push(want.slice(i, i + 30));
-  const results = await Promise.allSettled(chunks.map(c => callAI('prices', { items: c.map(id => ({ id, name: ITEM[id].name, unit: ITEM[id].unit })), city: S.settings.city || '' })));
-  let got = 0, err = '';
-  results.forEach(r => {
-    if (r.status === 'rejected') { err = (r.reason && r.reason.message) || 'The price search did not work.'; return; }
-    (r.value.prices || []).forEach(p => {
+  // A web search per item is slow, so ask in small groups, two at a time: each request stays well inside the
+  // server's 60 second limit and the AI service's rate limit.
+  const chunks = []; for (let i = 0; i < want.length; i += 12) chunks.push(want.slice(i, i + 12));
+  let got = 0, err = '', done = 0, next = 0, fails = 0;
+  const take = r => {
+    (r.prices || []).forEach(p => {
       if (!ITEM[p.id] || !(num(p.rate) > 0)) return;
       if (num(S.rates[p.id]) > 0 && !isWeb(p.id)) return;   // you typed a rate while the search was running
       S.rates[p.id] = num(p.rate); S.rateInfo[p.id] = { src: 'web', at: now, url: p.source || '', brand: p.brand || '' }; got++;
     });
-  });
+  };
+  const worker = async () => {
+    while (next < chunks.length && !(fails >= 2 && !got)) {   // two failures and nothing found: stop, do not spend more requests
+      const c = chunks[next++];
+      try { take(await callAI('prices', { items: c.map(id => ({ id, name: ITEM[id].name, unit: ITEM[id].unit })), city: S.settings.city || '' })); }
+      catch (e) { err = (e && e.message) || 'The price search did not work.'; fails++; }
+      done++;
+      if (opt.progress && done < chunks.length) opt.progress('Searching the web for prices: ' + done + ' of ' + chunks.length + ' groups done, ' + got + ' rates found so far…');
+      if (got) save();
+    }
+  };
+  await Promise.all([worker(), worker()]);
   if (got) S.ratesAt = now;
   save();
   return { asked: want.length, got, err };
@@ -1236,6 +1247,7 @@ async function fetchPrices(ids, opt) {
 function priceStatus(t) { ui.priceMsg = t; const el = $('#priceStatus'); if (el) { el.textContent = t; el.hidden = !t; } }
 const priceDone = r => r.asked === 0 ? 'Every item already has a rate. Use "Update all web prices" to look them up again.'
   : r.got ? r.got + ' of ' + r.asked + ' rates filled from the web. Check them before you send a report; you can change any rate.'
+    + (r.err ? ' Some items could not be searched: ' + r.err : '')
   : (r.err || 'No web price was found for these items. Type the rates yourself.');
 function refreshRateCells() {
   document.querySelectorAll('input[data-rate]').forEach(el => { if (el !== document.activeElement && !el.disabled) el.value = num(S.rates[el.dataset.rate]) || ''; });
@@ -1252,7 +1264,7 @@ async function autoPrices() {
   const ids = Object.keys(tot).filter(id => ITEM[id] && !(num(S.rates[id]) > 0) && !(S.rateInfo[id] && S.rateInfo[id].tried > Date.now() - 7 * DAY));
   if (!ids.length) return;
   priceRun.busy = true; priceStatus('Looking up today’s prices for ' + ids.length + ' items that have no rate…');
-  const r = await fetchPrices(ids);
+  const r = await fetchPrices(ids, { progress: priceStatus });
   priceRun.busy = false; priceStatus(priceDone(r)); refreshRateCells();
 }
 
@@ -1765,13 +1777,13 @@ const A = {
   webPrices: async el => {
     if (priceRun.busy) return;
     priceRun.busy = true; setBusy(el, 'Searching'); priceStatus('Searching the web for today’s prices. This can take up to a minute.');
-    const r = await fetchPrices(ITEMS.map(it => it.id), { refresh: el.dataset.mode === 'refresh' });
+    const r = await fetchPrices(ITEMS.map(it => it.id), { refresh: el.dataset.mode === 'refresh', progress: priceStatus });
     priceRun.busy = false; clearBusy(el); priceStatus(priceDone(r)); if (tab === 'rates') render();
   },
   jobPrices: async el => {
     const job = J(); if (!job || priceRun.busy) return;
     priceRun.busy = true; setBusy(el, 'Searching'); priceStatus('Searching the web for today’s prices of the items in this job. This can take up to a minute.');
-    const r = await fetchPrices(Object.keys(totalsOf(job)), { refresh: true });
+    const r = await fetchPrices(Object.keys(totalsOf(job)), { refresh: true, progress: priceStatus });
     priceRun.busy = false; clearBusy(el); priceStatus(priceDone(r)); refreshRateCells();
   },
   photos: () => sheetPhotos(),
