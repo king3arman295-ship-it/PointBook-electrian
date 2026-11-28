@@ -66,6 +66,22 @@ const notFound = { status: 404, j: { error: { message: 'Unknown request URL' } }
   r = await t.run({ task: 'prices', items: ITEMS });
   ok(r.code === 200 && r.o.via === 'groq' && t.calls.length >= 2, 'other service: falls back from one kind of search to the next');
 
+  // Groq prices run on gpt-oss-20b by default, so they do not use up the estimate model's daily allowance
+  t = load('https://api.groq.com/openai/v1', () => chat({ executed_tools: [{ search_results: { results: [{ url: 'https://pipes.pk/pvc' }] } }] }));
+  await t.run({ task: 'prices', items: ITEMS });
+  ok(t.calls[0].body.model === 'openai/gpt-oss-20b', 'Groq: prices use openai/gpt-oss-20b by default');
+
+  // Daily limit reached: stop at once with a plain message, no retries on other kinds of search
+  t = load('https://api.groq.com/openai/v1', () => ({ status: 429, j: { error: { message: 'Rate limit reached for model `openai/gpt-oss-20b` in organization `org_x` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 199500, Requested 3000. Please try again in 18m51.84s.' } } }));
+  r = await t.run({ task: 'prices', items: ITEMS });
+  ok(r.code === 429 && r.o.limit === true && t.calls.length === 1, 'limit reached: stops after one request');
+  ok(/daily limit/.test(r.o.error) && /18m51s/.test(r.o.error) && !/org_x/.test(r.o.error), 'limit reached: plain message with the wait time, no account id');
+
+  // The same for estimates
+  t = load('https://api.groq.com/openai/v1', () => ({ status: 429, j: { error: { message: 'Rate limit reached ... tokens per minute (TPM). Please try again in 7.5s.' } } }));
+  r = await t.run({ task: 'parse', text: 'ceiling light 4', catalog: 'clight|Ceiling light|pc|light' });
+  ok(r.code === 429 && /per-minute limit/.test(r.o.error), 'estimates: a rate limit gets the same plain message');
+
   // Prices that are not usable are dropped
   t = load('https://api.groq.com/openai/v1', () => ({ status: 200, j: { choices: [{ message: { content: JSON.stringify({ prices: [
     { id: 'clight', rate: -5, source: 'https://pipes.pk/a' }, { id: 'hacked', rate: 10, source: 'https://pipes.pk/a' }, { id: 'pipe34', rate: 380, source: 'not a link' }] }),

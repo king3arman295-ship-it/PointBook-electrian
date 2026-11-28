@@ -22,8 +22,21 @@
 const MODEL = process.env.OPENAI_MODEL || 'gpt-5.4-mini';
 // Only the host name of the AI service (never the key), so the page and the logs can say which service answers.
 const providerHost = () => { try { return new URL(BASE).hostname; } catch (e) { return ''; } };
-const PRICE_MODEL =process.env.OPENAI_PRICE_MODEL || MODEL;   // must be a model that can use the web search tool
 const BASE = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+// The model for the web price search. On Groq, daily token limits are per model and a web search uses many tokens,
+// so by default prices run on gpt-oss-20b (it can also search) and never use up the allowance estimates need.
+const PRICE_MODEL = process.env.OPENAI_PRICE_MODEL || (/groq\.com$/.test(providerHost()) ? 'openai/gpt-oss-20b' : MODEL);
+
+/* Rate and quota limits: say it plainly and do not retry, because every retry spends more of the same limit. */
+const isLimit = r => r && (r.status === 429 || /rate limit|quota|tokens per (day|minute)|insufficient_quota/i.test(JSON.stringify(r.j || '')));
+function limitText(r, model) {
+  const raw = JSON.stringify((r && r.j) || '');
+  const daily = /per day|TPD|RPD|quota/i.test(raw);
+  const wait = ((raw.match(/try again in ((?:\d+h)?(?:\d+m)?(?:[\d.]+s)?)/i) || [])[1] || '').replace(/\.\d+(?=s)/, '');
+  return 'Your AI service (' + (providerHost() || 'AI') + ') has reached its ' + (daily ? 'daily' : 'per-minute') + ' limit for ' + model + '.'
+    + (wait ? ' It frees up again in about ' + wait.replace(/\.\d+s$/, 's') + '.' : daily ? ' It frees up over the next 24 hours.' : ' Wait a minute and try again.')
+    + ' A paid plan on that service raises the limit. Everything that does not use GPT keeps working.';
+}
 const MAX_BODY = 80000;
 const CATS = ['sheet', 'switch', 'light', 'db', 'wire', 'pipe', 'lv', 'hw'];
 const UNITS = ['pc', 'coil', 'm', 'length', 'way', 'box', 'roll', 'packet', 'tin', 'set'];
@@ -130,7 +143,7 @@ function pricePrompt(b) {
    ignores the search request cannot slip in made-up prices. */
 const urlsIn = v => { try { return JSON.stringify(v == null ? '' : v).match(/https?:\/\/[^\s"'\)<>\]]+/g) || []; } catch (e) { return []; } };
 const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
-const errText = (r, label) => label + ': ' + str(r.j && r.j.error ? (r.j.error.message || r.j.error) : 'status ' + r.status, 160);
+const errText = (r, label) => label + ': ' + str(r.j && r.j.error ? (r.j.error.message || r.j.error) : 'status ' + r.status, 300);
 
 async function post(key, path, body, ms) {
   const r = await fetch(BASE + path, {
@@ -156,7 +169,7 @@ const SEARCHERS = {
     if (!r.ok && r.status === 400 && /web_search|tool/i.test(JSON.stringify(r.j || ''))) {
       r = await post(key, '/responses', { model: PRICE_MODEL, tools: [{ type: 'web_search_preview' }], instructions: PRICE_SYSTEM, input: user }, ms);
     }
-    if (!r.ok) return { err: errText(r, 'web search') };
+    if (!r.ok) return isLimit(r) ? { limit: r } : { err: errText(r, 'web search') };
     const out = Array.isArray(r.j && r.j.output) ? r.j.output : [];
     const calls = out.filter(o => o && /search/.test(o.type || ''));
     const notes = out.filter(o => o && o.type === 'message').flatMap(o => (o.content || []).map(c => c && c.annotations));
@@ -166,7 +179,7 @@ const SEARCHERS = {
   async groq(key, user, ms) {
     const r = await post(key, '/chat/completions', { model: PRICE_MODEL, tools: [{ type: 'browser_search' }], tool_choice: 'required',
       messages: [{ role: 'system', content: PRICE_SYSTEM }, { role: 'user', content: user }] }, ms);
-    if (!r.ok) return { err: errText(r, 'browser search') };
+    if (!r.ok) return isLimit(r) ? { limit: r } : { err: errText(r, 'browser search') };
     const m = chatMsg(r.j), ran = m.executed_tools || m.tool_results || null;
     return { text: m.content || '', searched: Array.isArray(ran) ? ran.length > 0 : !!ran, urls: urlsIn(ran) };
   },
@@ -174,7 +187,7 @@ const SEARCHERS = {
   async openrouter(key, user, ms) {
     const r = await post(key, '/chat/completions', { model: PRICE_MODEL, plugins: [{ id: 'web', max_results: 8 }],
       messages: [{ role: 'system', content: PRICE_SYSTEM }, { role: 'user', content: user }] }, ms);
-    if (!r.ok) return { err: errText(r, 'web plugin') };
+    if (!r.ok) return isLimit(r) ? { limit: r } : { err: errText(r, 'web plugin') };
     const m = chatMsg(r.j), cites = m.annotations || (r.j && r.j.citations) || null;
     const urls = urlsIn(cites);
     return { text: m.content || '', searched: urls.length > 0, urls };
@@ -213,6 +226,7 @@ async function handlePrices(key, b, res) {
     let r;
     try { r = await SEARCHERS[name](key, user, Math.min(48000, left - 1500)); }
     catch (e) { errs.push(name + ': ' + (e && (e.name === 'TimeoutError' || e.name === 'AbortError') ? 'took too long' : 'could not connect')); continue; }
+    if (r.limit) return res.status(429).json({ error: limitText(r.limit, PRICE_MODEL), limit: true });
     if (r.err) { errs.push(r.err); continue; }
     if (!r.searched) { errs.push(name + ': the model answered without searching the web'); continue; }
     const out = parseJSON(r.text);
@@ -299,8 +313,9 @@ module.exports = async function handler(req, res) {
     // Some models or compatible endpoints do not take response_format. Try once without it.
     if (!r.ok && r.status === 400 && /response_format/i.test(JSON.stringify(r.j || ''))) r = await ask(key, messages, false);
     if (!r.ok) {
+      if (isLimit(r)) return res.status(429).json({ error: limitText(r, MODEL), limit: true });
       const why = r.j && r.j.error && r.j.error.message ? r.j.error.message : 'status ' + r.status;
-      return res.status(502).json({ error: 'OpenAI refused the request: ' + str(why, 300) });
+      return res.status(502).json({ error: 'The AI service refused the request: ' + str(why, 300) });
     }
     const text = (r.j && r.j.choices && r.j.choices[0] && r.j.choices[0].message && r.j.choices[0].message.content) || '';
     let out = null;
