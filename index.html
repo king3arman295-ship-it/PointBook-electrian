@@ -875,6 +875,45 @@ const doneNote = job => job && job.done ? `<div class="note ok noprint"><b>Finis
 const needJob = () => `<div class="stack"><h2>No job is open</h2><p class="mute">Open a job or start a new one first.</p>
   <div class="row wrap"><button type="button" class="btn primary" data-act="newJob">New job</button><button type="button" class="btn" data-act="tab" data-tab="jobs">All jobs</button></div></div>`;
 
+/* ---------- Install on the phone ----------
+   Chrome on Android sends "beforeinstallprompt" and then one tap installs. Most phones never send it: every iPhone browser,
+   the browsers inside WhatsApp, Facebook and Instagram, Samsung Internet and Firefox, and Chrome after the prompt was
+   once dismissed. So the button is always offered until the app runs installed, and shows the steps for that phone. */
+const isStandalone = () => { try { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; } catch (e) { return false; } };
+const canOfferInstall = () => !FRAMED && !ui.installed && !isStandalone();
+function phoneKind() {
+  const ua = navigator.userAgent || '';
+  const ios = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (/FBAN|FBAV|FB_IAB|Instagram|WhatsApp|Snapchat|Line\/|MicroMessenger/i.test(ua) || (!ios && /; wv\)/.test(ua))) return 'inapp';
+  if (ios) return /CriOS|FxiOS|EdgiOS|OPiOS|GSA\//i.test(ua) ? 'ios-other' : 'ios-safari';
+  if (/SamsungBrowser/i.test(ua)) return 'samsung';
+  if (/Firefox/i.test(ua) && /Android/i.test(ua)) return 'firefox';
+  if (/Android/i.test(ua)) return 'android';
+  return 'desktop';
+}
+function sheetInstall() {
+  const link = location.origin + '/';
+  const steps = {
+    'inapp': ['You opened PointBook inside another app (WhatsApp, Facebook or Instagram). It cannot be installed from there.',
+      'Tap the <b>⋮</b> or <b>…</b> menu at the top and choose <b>Open in Chrome</b> (on iPhone: <b>Open in Safari</b>).',
+      'Or copy the link below and paste it into Chrome (Android) or Safari (iPhone), then tap <b>Install on this phone</b> again.'],
+    'ios-safari': ['Tap the <b>Share</b> button (the square with an arrow pointing up) at the bottom of Safari.',
+      'Scroll down and tap <b>Add to Home Screen</b>.', 'Tap <b>Add</b>. PointBook now opens from its own icon, even without signal.'],
+    'ios-other': ['On iPhone, apps can only be added to the home screen from <b>Safari</b>.',
+      'Copy the link below, open <b>Safari</b> and paste it.', 'Then tap <b>Share</b> → <b>Add to Home Screen</b> → <b>Add</b>.'],
+    'samsung': ['Tap the <b>☰</b> menu at the bottom right.', 'Tap <b>Add page to</b> → <b>Home screen</b> (or <b>Install</b> if you see it).', 'Tap <b>Add</b>.'],
+    'firefox': ['Tap the <b>⋮</b> menu.', 'Tap <b>Install</b> or <b>Add to Home screen</b>.', 'Tap <b>Add</b>.'],
+    'android': ['Tap the <b>⋮</b> menu at the top right of Chrome.', 'Tap <b>Install app</b> or <b>Add to Home screen</b>.',
+      'Tap <b>Install</b>. If you do not see it, close Chrome fully, open this link again and wait a few seconds.'],
+    'desktop': ['In Chrome or Edge, click the install icon at the right end of the address bar, or open the <b>⋮</b> menu and choose <b>Install PointBook</b>.',
+      'On a phone, open the link below in Chrome (Android) or Safari (iPhone).']
+  }[phoneKind()];
+  openSheet('Install on this phone', `
+    <ol class="plain" style="padding-left:20px;display:grid;gap:8px">${steps.map(s => `<li>${s}</li>`).join('')}</ol>
+    <div class="row wrap"><input class="in" id="inst_link" readonly value="${esc(link)}" aria-label="App link" style="flex:1;min-width:0"><button type="button" class="btn" data-act="copyLink">Copy link</button></div>
+    <p class="mute small">Once installed, PointBook opens like an app from its own icon and works without signal. Your jobs, photos and rates stay the same.</p>`);
+}
+
 /* ---------- Jobs ---------- */
 function vJobs() {
   const jobs = S.jobs.filter(j => !j.done).sort((a, b) => b.updated - a.updated);
@@ -882,7 +921,7 @@ function vJobs() {
   const done = S.jobs.filter(j => j.done && (!fq || [j.client, j.addr, j.phone, refOf(j)].join(' ').toLowerCase().includes(fq))).sort((a, b) => b.done - a.done);
   const doneAll = S.jobs.filter(j => j.done).length;
   const firstRun = S.jobs.every(j => j.sample);
-  const install = ui.install ? '<button type="button" class="btn" data-act="install">Install on this phone</button>' : '';
+  const install = canOfferInstall() ? '<button type="button" class="btn" data-act="install">Install on this phone</button>' : '';
   return `<div class="stack">
   ${firstRun ? `<section class="stack">
     <h1>Count the points on site. Send the list before you leave.</h1>
@@ -1567,6 +1606,7 @@ function sheetSettings() {
     </div>
     <label class="check"><input type="checkbox" id="s_urdu"${s.urdu ? ' checked' : ''}><span>Show Urdu names on the item buttons</span></label>
     <button type="button" class="btn primary block" data-act="setSave">Save</button>
+    ${canOfferInstall() ? '<h3>App</h3><div><button type="button" class="btn" data-act="install">Install on this phone</button></div>' : ''}
     <h3>Backup</h3>
     <p class="mute small">Jobs and rates are stored in this browser only. Keep a backup file so a lost or reset phone does not lose them.</p>
     <div class="row wrap">
@@ -1600,7 +1640,22 @@ const A = {
   close: () => closeSheet(),
   confirmYes: () => { const fn = ui.confirm; ui.confirm = null; closeSheet(); if (fn) fn(); },
   settings: () => sheetSettings(),
-  install: () => { if (ui.install) { ui.install.prompt(); ui.install = null; render(); } },
+  install: async () => {
+    const ev = ui.install;
+    if (!ev) { sheetInstall(); return; }               // this phone gives no one-tap install: show the steps instead
+    ui.install = null; closeSheet();
+    try {
+      ev.prompt();
+      const c = await ev.userChoice;
+      if (c && c.outcome === 'accepted') { ui.installed = true; toast('PointBook is being added to your home screen.'); }
+      else sheetInstall();
+    } catch (e) { sheetInstall(); }
+    render();
+  },
+  copyLink: async () => {
+    const i = $('#inst_link'); if (!i) return;
+    try { await navigator.clipboard.writeText(i.value); toast('Link copied.'); } catch (e) { i.focus(); i.select(); toast('Select the link and copy it.'); }
+  },
 
   newJob: () => sheetJob(null),
   editJob: el => sheetJob(S.jobs.find(j => j.id === el.dataset.id)),
@@ -1912,7 +1967,8 @@ document.addEventListener('change', e => {
   else if (t.id === 's_file') restoreFile(t);
   else if (t.hasAttribute('data-photo-in')) addPhotos(t);
 });
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); ui.install = e; if (tab === 'jobs') render(); });
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); ui.install = e; });
+window.addEventListener('appinstalled', () => { ui.install = null; ui.installed = true; if (tab === 'jobs') render(); toast('PointBook is installed. Open it from its icon on your home screen.'); });
 
 render();
 // Ask the browser not to clear saved jobs and photos when the phone is short of space.
