@@ -23,6 +23,7 @@ It is a static page plus one serverless function, built to deploy on Vercel with
 ## 1. What it does
 
 **Jobs.** One job per site: client, phone, address, plot size, covered area, floors, type of work. Jobs can be copied and deleted. A sample job (the original handwritten list) is loaded on first open.
+- **Finished jobs.** On the report, *Mark job as finished* moves the job to *Finished jobs*. It keeps its count, photos and the rates of that day, so changing your rate list later does not change an old report. A finished job cannot be counted into by mistake; *Reopen* unlocks it (and puts it back on your current rates). Finished jobs can be searched by client, address, phone or reference.
 
 **Survey (the walk-through).**
 - Add rooms by type and floor. Each room keeps its own count and notes.
@@ -33,12 +34,13 @@ It is a static page plus one serverless function, built to deploy on Vercel with
 - **Typical items**: fill a bedroom, kitchen, lounge and so on with a usual set, then correct the numbers.
 - **Copy this room**: for the second and third bedroom.
 - Add your own items at any time.
+- **Photos**: each room has *Photos* — take one with the camera or pick from the gallery. They are shrunk to about 1600 px, kept on the phone with the job, and printed on the report when the layout is *By room*.
 
 **Estimate (before the visit).**
 - Enter covered area, floors, rooms, AC points, geysers, pumps, finish, supply, UPS or solar.
 - *Quick estimate* works offline from built-in rules and gives a room-by-room draft, the load, main breaker and main cable.
 - *Estimate with GPT* sends the same details plus the rule-based list to GPT, which corrects it and adds warnings.
-- One tap turns the estimate into rooms you then correct on site.
+- One tap turns the estimate into rooms you then correct on site. If the open job already has a count, the app offers to start a new job with the estimate (or to replace the count). It never adds an estimate on top of an existing count, so two houses do not get mixed.
 
 **Report.**
 - "Did you forget anything?" lists what follows from the count: back boxes for each sheet, fan boxes and hooks, breakers by circuit, kangi ways, DB and earth breakers, wire coils, pipe lengths, tape, screws, earthing. Add one or all.
@@ -48,7 +50,9 @@ It is a static page plus one serverless function, built to deploy on Vercel with
 - Layout by item (for the client and the shop) or by room (for the crew).
 - Send: WhatsApp to the client, WhatsApp list to the shop (no prices), copy, print or save PDF, CSV.
 
-**Rates.** Your own rate list, typed once and reused in every report. No prices are built in, because they change by city, brand and week.
+**Rates.** Your rate list, reused in every report. No prices are built in, because they change by city, brand and week. Instead:
+- **Prices from the internet.** *Fill missing rates* and *Update all web prices* (Rates tab) and *Get today's prices from the web* (Report) ask the server to search the web for current shop prices in Pakistan, in your city if you set one. Each web price shows its brand, date and a link to the page it came from. When you open a report, items with no rate at all are looked up by themselves (at most once a week per item).
+- A rate you type is always yours: a web lookup never replaces it. Change a web price and it becomes your rate. This needs the GPT key (see below).
 
 **Settings.** Business name and phone for the report, terms, share of load running together, GPT language (English, Roman Urdu, Urdu), voice language, backup and restore.
 
@@ -107,7 +111,8 @@ When you change `index.html`, raise the version in `sw.js` (`pointbook-v1` to `p
 | --- | --- | --- |
 | `OPENAI_API_KEY` | For the GPT buttons | Your OpenAI key. Stays on the server. |
 | `OPENAI_MODEL` | No | Model id. Default `gpt-5.4-mini`. |
-| `OPENAI_BASE_URL` | No | Default `https://api.openai.com/v1`. Any OpenAI-compatible endpoint works. |
+| `OPENAI_BASE_URL` | No | Default `https://api.openai.com/v1`. Any OpenAI-compatible endpoint works for estimates; the price search needs OpenAI's `/responses` endpoint with web search. |
+| `OPENAI_PRICE_MODEL` | No | Model for the price search. Default: the same as `OPENAI_MODEL`. It must be a model that can use the web search tool. |
 | `APP_PIN` | No | If set, the phone must send the same PIN (Settings, GPT access PIN). Stops strangers who find your address from spending your credits. |
 
 Without a key the app still works. The quick estimate, the survey, the report and "Did you forget anything?" do not use GPT.
@@ -170,6 +175,7 @@ These are planning figures. Long runs, voltage drop and the supply company's rul
 | `estimate` | `inputs` (site details), `baseline` (rule-based list), `baseline_load`, `catalog` | `summary`, `load`, `items[]`, `warnings[]`, `assumptions[]` |
 | `review` | `job`, `rooms[]`, `totals[]`, `load`, `app_suggestions[]`, `catalog` | `summary`, `missing[]`, `warnings[]`, `tips[]` |
 | `parse` | `text`, `catalog` | `items[]`, `unclear[]` |
+| `prices` | `items[]` (up to 40 of `{ id, name, unit }`), `city` | `prices[]` of `{ id, rate, brand, source }`, `note`, `as_of`. Uses the Responses API with web search; a price without a source link is dropped. |
 
 Each item is `{ id, name, cat, unit, qty, reason }`. `id` is a catalog id, or `null` for something new, which the app then adds as your own item.
 
@@ -179,9 +185,9 @@ The function checks the PIN, caps the request size, asks for JSON, cleans the an
 
 ## 8. Data and privacy
 
-- Jobs, rates and settings are stored in the browser on that phone (localStorage). There is no account and no database. A different phone starts empty.
-- Clearing browser data or losing the phone loses the jobs. Use Settings, Download backup.
-- The GPT buttons send site details, room names, room notes and the counted list to your function and on to OpenAI. Client name, phone and address are not sent.
+- Jobs, rates and settings are stored in the browser on that phone (localStorage); photos in the browser's IndexedDB. There is no account and no database. A different phone starts empty. The app asks the browser to keep this data even when the phone runs short of space.
+- Clearing browser data or losing the phone loses the jobs. Use Settings, Download backup. The backup file includes the photos.
+- The GPT buttons send site details, room names, room notes and the counted list to your function and on to OpenAI. Client name, phone, address and photos are not sent. The price search sends only item names, units and your city.
 
 ---
 
@@ -212,7 +218,8 @@ Reads Part 1 out of `index.html` and checks the list reader, the load, the sugge
 **Limits**
 
 - One phone, one set of data. No login, no sync between phones.
-- No built-in prices.
+- No built-in prices. Web prices are what the search found on a shop page; check them before quoting.
+- Photos are not sent on WhatsApp with the list; print or save the report as PDF (by room) to share them.
 - Voice typing depends on the browser. Chrome on Android is the safest choice.
 - GPT can be wrong. Treat its list as a second opinion.
 - Load, breaker and cable sizes are for planning, not a design certificate.
@@ -220,7 +227,6 @@ Reads Part 1 out of `index.html` and checks the list reader, the load, the sugge
 **Good next steps**
 
 - Accounts and cloud sync, so a team shares jobs and one rate list.
-- Photos for each room.
 - Rate lists by shop or brand, and a price update from a sheet.
 - Full Urdu screen text.
 - A link the client can open to approve the estimate.

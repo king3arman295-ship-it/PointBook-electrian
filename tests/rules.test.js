@@ -4,7 +4,7 @@ const fs = require('fs'), vm = require('vm'), path = require('path');
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const start = html.indexOf("'use strict';"), mark = html.indexOf('Part 2 of 2'), end = html.lastIndexOf('/*', mark);
 if (start < 0 || mark < 0) { console.error('Could not find the rules inside index.html'); process.exit(1); }
-vm.runInThisContext(html.slice(start, end) + '\n;globalThis.PB={buildCatalog,parseLocal,loadCalc,derive,estimateOffline,pointsOf,TEMPLATES,items:()=>ITEMS,item:()=>ITEM};');
+vm.runInThisContext(html.slice(start, end) + '\n;globalThis.PB={buildCatalog,parseLocal,loadCalc,derive,estimateOffline,pointsOf,findItemByName,TEMPLATES,items:()=>ITEMS,item:()=>ITEM};');
 const PB = globalThis.PB; PB.buildCatalog([]);
 let fail = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++; };
 
@@ -30,5 +30,17 @@ ok(e.rooms.length === 23 && e.total.swac === 8 && e.total.swgey === 2 && e.total
 ok(e.load.phase === 'three' && e.load.breaker === 50, '10 marla: three phase, 50 A main');
 ok(PB.estimateOffline({ area: '', floors: 1 }, {}) === null, 'no inputs gives no estimate');
 for (const k in PB.TEMPLATES) for (const id in PB.TEMPLATES[k].items) if (!PB.item()[id]) ok(false, 'template ' + k + ' uses unknown item ' + id);
+// Nothing that draws power: no main breaker, and no "above 100 A" warning.
+const zero = PB.loadCalc({ bell: 2, tvpt: 3, brsp: 10 }, { demand: 60 });
+ok(zero.demand === 0 && zero.breaker === 0 && zero.cable.id === '' && !/100 A/.test(zero.cable.label), 'no power load gives no breaker and no oversize warning');
+const huge = PB.loadCalc({ pplug: 200 }, { demand: 100, phasePref: 'single' });
+ok(huge.breaker === 0 && /above 100 A/.test(huge.cable.label), 'a load above 200 A still says to have it sized by an engineer');
+
+// Names that GPT sends back without a catalog id map to the catalog item, not to a new item with no watts.
+ok(PB.findItemByName('Ceiling light') && PB.findItemByName('Ceiling light').id === 'clight', 'GPT name "Ceiling light" maps to the catalog');
+ok(PB.findItemByName('ceiling rose') && PB.findItemByName('ceiling rose').id === 'crose', 'GPT name "ceiling rose" maps to the catalog');
+ok(PB.findItemByName('PVC pipe 3/4 inch') && PB.findItemByName('PVC pipe 3/4 inch').id === 'pipe34', 'GPT name "PVC pipe 3/4 inch" maps to the catalog');
+ok(PB.findItemByName('Solar inverter 6 kW') === null, 'a new kind of item stays new');
+
 const ids = PB.items().map(i => i.id); ok(new Set(ids).size === ids.length, 'catalog ids are unique (' + ids.length + ' items)');
 console.log(fail ? fail + ' FAILED' : 'ALL PASSED'); process.exit(fail ? 1 : 0);

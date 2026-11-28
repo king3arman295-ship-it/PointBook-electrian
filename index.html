@@ -170,6 +170,18 @@ input.rate{width:84px;text-align:right;font-variant-numeric:tabular-nums;border:
 .sugrow .q{font:800 20px/1 var(--display);font-variant-numeric:tabular-nums}
 ul.plain{margin:0;padding-left:18px;display:grid;gap:4px}
 
+/* photos */
+.thumbs,.rphotos{display:flex;gap:8px;overflow-x:auto;padding:2px 0 4px}
+.rphotos{flex-wrap:wrap;overflow:visible}
+.thumb{flex:none;width:84px;height:84px;padding:0;border:1.5px solid var(--line);border-radius:8px;overflow:hidden;background:var(--paper)}
+.rphotos .thumb{width:150px;height:112px;border-radius:4px}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.photogrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.photogrid figure{margin:0;display:grid;gap:6px}
+.photogrid .thumb{width:100%;height:auto;aspect-ratio:4/3}
+.src{display:block;font-size:12px;color:var(--mute);font-weight:400}
+.src a{color:var(--blue)}
+
 /* report sheet */
 .paper{background:var(--card);border:1px solid var(--line);border-radius:3px;padding:18px 12px;display:grid;gap:18px}
 .paper>*{min-width:0}
@@ -198,7 +210,7 @@ ul.plain{margin:0;padding-left:18px;display:grid;gap:4px}
 @media (max-width:480px){ .paper input.rate{width:72px} .paper td,.paper th{padding-left:4px;padding-right:4px} }
 @media print{
   :root:root:root{--paper:#fff;--card:#fff;--ink:#000;--mute:#444;--line:#bbb;--blue:#000;--yellow:#fff;--yellow-soft:#fff;--blue-soft:#fff;--c-db:#000;color-scheme:light}
-  .top,.tabs,.noprint,.sheet,.toast{display:none!important}
+  .top,.tabs,.noprint,.sheet,.toast,.src{display:none!important}
   main{padding:0;max-width:none}
   .paper{border:0;padding:0}
   input.rate{border:0;padding:0;min-height:0;width:80px}
@@ -449,6 +461,17 @@ function bestMatch(text) {
   return best && best.score >= 1.6 ? best : null;
 }
 
+/* Finds a catalog item for a name that came from GPT or a backup: same name or other name first, then a close match.
+   Keeps GPT from making a second "Ceiling light" with no watts and no points. */
+function findItemByName(name) {
+  const key = toks(String(name || '').replace(/\([^)]*\)/g, ' ')).join(' ');
+  if (!key) return null;
+  const same = ITEMS.find(it => [it.name.replace(/\([^)]*\)/g, ' '), it.name].concat(it.al || []).some(n => toks(n).join(' ') === key));
+  if (same) return same;
+  const m = bestMatch(name);
+  return m && m.score >= 1.8 ? m.item : null;
+}
+
 /* Reads lines like "Sheet = 8+2 = x24", "ceiling light 12", "2 AC switch", "Bell = 2". */
 function parseLocal(text) {
   let t = String(text || '')
@@ -498,7 +521,8 @@ function pointsOf(tot) {
 /* ---------- load ---------- */
 function cableFor(amps) {
   const T = [[32, 'mc6', '6 mm² (7/.044)'], [40, 'mc10', '10 mm² (7/.052)'], [63, 'mc16', '16 mm² (7/.064)'], [80, 'mc25', '25 mm² (19/.052)'], [100, 'mc35', '35 mm² (19/.064)']];
-  const r = T.find(x => amps && amps <= x[0]);
+  if (!(amps > 0)) return { id: '', label: 'not needed until a light, fan, plug or power point is counted' };
+  const r = T.find(x => amps <= x[0]);
   return r ? { id: r[1], label: r[2] } : { id: '', label: 'above 100 A, have it sized by an engineer' };
 }
 function loadCalc(tot, opt) {
@@ -521,7 +545,8 @@ function loadCalc(tot, opt) {
   const pf = num(opt.pf) || 0.9;
   const amps = phase === 'three' ? demand * 1000 / (Math.sqrt(3) * RULES.volts3 * pf) : demand * 1000 / (RULES.volts1 * pf);
   const breaker = demand > 0 ? (RULES.mainSizes.find(a => a >= amps * 1.25) || 0) : 0;
-  return { groups: g, connected, demand, df, phase, amps, breaker, cable: cableFor(breaker), known: known > 0 };
+  // breaker is 0 both when nothing draws power and when the load is above the largest size; the cable must tell them apart
+  return { groups: g, connected, demand, df, phase, amps, breaker, cable: cableFor(breaker || (demand > 0 ? Infinity : 0)), known: known > 0 };
 }
 
 /* ---------- materials that follow from the count ---------- */
@@ -665,7 +690,7 @@ function catalogForAI() { return ITEMS.map(it => it.id + '|' + it.name + '|' + i
    ===================================================================== */
 const $ = (s, r) => (r || document).querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const qfmt = n => (Math.round(n * 100) / 100).toLocaleString('en-US');
 const kw = n => (Math.round(n * 10) / 10).toLocaleString('en-US');
 const money = n => 'Rs ' + Math.round(n).toLocaleString('en-US');
@@ -691,7 +716,8 @@ const PRESETS = {
 /* ---------- storage ---------- */
 function fresh() {
   return { v: 1, tab: 'jobs', cur: null, rates: {}, custom: [], usage: {}, jobs: [],
-    settings: { biz: '', person: '', phone: '', addr: '', demand: 60, urdu: true, aiLang: 'English', voiceLang: 'ur-PK', pin: '',
+    rateInfo: {},
+    settings: { biz: '', person: '', phone: '', addr: '', demand: 60, urdu: true, aiLang: 'English', voiceLang: 'ur-PK', pin: '', city: '',
       terms: 'Rates are valid for 7 days. Quantities are estimates and can change with site conditions.' } };
 }
 function newJob(p) {
@@ -714,16 +740,63 @@ function loadState() {
   try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
   if (!s || !Array.isArray(s.jobs)) { s = fresh(); const j = sampleJob(); s.jobs.push(j); s.cur = j.id; }
   s.settings = Object.assign(fresh().settings, s.settings || {});
-  ['rates', 'usage'].forEach(k => { if (!s[k] || typeof s[k] !== 'object') s[k] = {}; });
+  ['rates', 'usage', 'rateInfo'].forEach(k => { if (!s[k] || typeof s[k] !== 'object') s[k] = {}; });
   if (!Array.isArray(s.custom)) s.custom = [];
   s.jobs.forEach(j => {
     j.rooms = Array.isArray(j.rooms) ? j.rooms : [];
-    j.rooms.forEach(r => { r.items = r.items || {}; });
+    j.rooms.forEach(r => { r.items = r.items || {}; r.photos = Array.isArray(r.photos) ? r.photos : []; });
     j.est = j.est || { inp: null, res: null };
     j.cost = Object.assign({ mode: 'point', rate: '', points: '', other: '', discount: '', prices: true }, j.cost || {});
   });
   return s;
 }
+/* ---------- photos for each room ----------
+   The pictures live in IndexedDB (localStorage is far too small for them). A room keeps only the list of its photo ids. */
+const CAM_ICON = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+let photoDB = null;
+function pdb() {
+  if (!photoDB) photoDB = new Promise((ok, no) => {
+    if (!window.indexedDB) { no(new Error('This browser cannot keep photos.')); return; }
+    const rq = indexedDB.open('pointbook-photos', 1);
+    rq.onupgradeneeded = () => rq.result.createObjectStore('p');
+    rq.onsuccess = () => ok(rq.result);
+    rq.onerror = () => no(rq.error);
+  });
+  return photoDB;
+}
+async function pstore(mode, fn) {
+  const db = await pdb();
+  return new Promise((ok, no) => {
+    const tx = db.transaction('p', mode), r = fn(tx.objectStore('p'));
+    tx.oncomplete = () => ok(r && r.result); tx.onerror = () => no(tx.error); tx.onabort = () => no(tx.error);
+  });
+}
+const putPhoto = (id, blob) => pstore('readwrite', st => st.put(blob, id));
+const getPhoto = id => pstore('readonly', st => st.get(id));
+const delPhoto = id => pstore('readwrite', st => st.delete(id));
+const purl = {};
+async function photoURL(id) { if (purl[id]) return purl[id]; const b = await getPhoto(id); return b ? (purl[id] = URL.createObjectURL(b)) : ''; }
+function dropPhotos(list) {
+  (list || []).forEach(p => { delPhoto(p.id).catch(() => {}); if (purl[p.id]) { URL.revokeObjectURL(purl[p.id]); delete purl[p.id]; } });
+}
+function hydratePhotos(root) {
+  (root || document).querySelectorAll('img[data-photo]:not([src])').forEach(async img => {
+    try { const u = await photoURL(img.dataset.photo); if (u) img.src = u; else img.alt = 'Photo not found on this phone'; } catch (e) {}
+  });
+}
+/* Phone photos are 3 to 8 MB. Shrink to 1600 px JPEG (about 250 KB) so a few hundred fit easily. */
+async function shrink(file) {
+  if (!window.createImageBitmap) return file;
+  let bmp;
+  try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { bmp = await createImageBitmap(file); }
+  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); if (bmp.close) bmp.close();
+  return new Promise(ok => c.toBlob(b => ok(b || file), 'image/jpeg', 0.75));
+}
+const thumbHTML = p => `<button type="button" class="thumb" data-act="photoView" data-pid="${esc(p.id)}" aria-label="Open photo"><img data-photo="${esc(p.id)}" alt="Room photo"></button>`;
+const blobToData = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(b); });
+
 let saveWarned = false;
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
@@ -733,7 +806,7 @@ function save() {
 let S = loadState();
 buildCatalog(S.custom);
 let tab = ['jobs', 'survey', 'estimate', 'report', 'rates'].includes(S.tab) ? S.tab : 'jobs';
-const ui = { cat: 'freq', q: '', rq: '', mode: 'item', floor: 'Ground floor', tpl: false, ai: null, review: null, parsed: null, install: null, qid: null, confirm: null };
+const ui = { cat: 'freq', q: '', rq: '', jq: '', mode: 'item', floor: 'Ground floor', tpl: false, ai: null, review: null, parsed: null, install: null, qid: null, confirm: null };
 const view = $('#view');
 
 const J = () => S.jobs.find(j => j.id === S.cur) || null;
@@ -751,6 +824,7 @@ function generalRoom(job) {
 function ensureItem(x) {
   if (x.id && ITEM[x.id]) return x.id;
   const name = String(x.name || 'Item').trim().slice(0, 60) || 'Item';
+  const known = findItemByName(name); if (known) return known.id;
   let c = S.custom.find(k => k.name.toLowerCase() === name.toLowerCase());
   if (!c) {
     c = { id: 'c_' + uid(), name, cat: CATS.some(k => k.id === x.cat) ? x.cat : 'hw', unit: UNIT[x.unit] ? x.unit : 'pc', w: 0, pt: 0, kind: '' };
@@ -765,7 +839,9 @@ function render() {
   $('#jobName').textContent = job ? job.client : 'No job open';
   document.querySelectorAll('.tabs button').forEach(b => { if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   view.innerHTML = ({ jobs: vJobs, survey: vSurvey, estimate: vEstimate, report: vReport, rates: vRates }[tab])();
-  if (tab === 'estimate' || tab === 'report') checkAI();
+  hydratePhotos(view);
+  if (tab === 'estimate' || tab === 'report' || tab === 'rates') checkAI();
+  if (tab === 'report') autoPrices();
 }
 let toastT = 0;
 function toast(msg) {
@@ -778,6 +854,7 @@ function openSheet(title, html) {
   $('#sheetCard').setAttribute('aria-label', title);
   $('#sheetCard').innerHTML = `<div class="sheet-head"><h3>${esc(title)}</h3><button type="button" class="btn" data-act="close">Close</button></div>${html}`;
   $('#sheet').hidden = false;
+  hydratePhotos($('#sheetCard'));
   const f = $('#sheetCard [data-focus]'); if (f) setTimeout(() => { try { f.focus(); f.select && f.select(); } catch (e) {} }, 40);
 }
 function closeSheet() {
@@ -792,12 +869,18 @@ function confirmSheet(title, text, label, fn) {
 }
 function setBusy(el, label) { if (el) { el.disabled = true; el.dataset.label = el.textContent; el.textContent = label + '…'; } }
 function clearBusy(el) { if (el && el.dataset.label) { el.disabled = false; el.textContent = el.dataset.label; } }
+const DONE_MSG = 'This job is finished. Reopen it from Jobs to change it.';
+const doneNote = job => job && job.done ? `<div class="note ok noprint"><b>Finished on ${dateStr(job.done)}.</b> The count, photos and prices are kept as they were.
+  <div class="row wrap" style="margin-top:8px"><button type="button" class="btn primary" data-act="newJob">Start a new job</button><button type="button" class="btn" data-act="reopenJob" data-id="${job.id}">Reopen this job</button></div></div>` : '';
 const needJob = () => `<div class="stack"><h2>No job is open</h2><p class="mute">Open a job or start a new one first.</p>
   <div class="row wrap"><button type="button" class="btn primary" data-act="newJob">New job</button><button type="button" class="btn" data-act="tab" data-tab="jobs">All jobs</button></div></div>`;
 
 /* ---------- Jobs ---------- */
 function vJobs() {
-  const jobs = S.jobs.slice().sort((a, b) => b.updated - a.updated);
+  const jobs = S.jobs.filter(j => !j.done).sort((a, b) => b.updated - a.updated);
+  const fq = ui.jq.trim().toLowerCase();
+  const done = S.jobs.filter(j => j.done && (!fq || [j.client, j.addr, j.phone, refOf(j)].join(' ').toLowerCase().includes(fq))).sort((a, b) => b.done - a.done);
+  const doneAll = S.jobs.filter(j => j.done).length;
   const firstRun = S.jobs.every(j => j.sample);
   const install = ui.install ? '<button type="button" class="btn" data-act="install">Install on this phone</button>' : '';
   return `<div class="stack">
@@ -811,17 +894,23 @@ function vJobs() {
     <div class="row wrap"><button type="button" class="btn primary" data-act="newJob">New job</button>${install}</div>
   </section>` : ''}
   <section class="stack">
-    <div class="row wrap between"><h2>Jobs on this phone</h2>${firstRun ? '' : `<div class="row wrap"><button type="button" class="btn primary" data-act="newJob">New job</button>${install}</div>`}</div>
-    ${jobs.map(jobCard).join('') || '<p class="mute">No jobs yet. Start one when you reach the site.</p>'}
+    <div class="row wrap between"><h2>Open jobs</h2>${firstRun ? '' : `<div class="row wrap"><button type="button" class="btn primary" data-act="newJob">New job</button>${install}</div>`}</div>
+    ${jobs.map(jobCard).join('') || '<p class="mute">No open jobs. Start one when you reach the site.</p>'}
   </section>
+  ${doneAll ? `<section class="stack">
+    <div><h2>Finished jobs (${doneAll})</h2><p class="mute small">Kept on this phone with the count, photos and prices they were finished with. Open one to see or send its report again.</p></div>
+    <input class="in" type="search" id="jq" placeholder="Search by client, address, phone or ref" value="${esc(ui.jq)}" autocomplete="off" aria-label="Search finished jobs">
+    <div class="stack" id="doneList">${done.map(jobCard).join('') || '<p class="mute">No finished job matches.</p>'}</div>
+  </section>` : ''}
   ${FRAMED ? '<p class="note">This is a preview. Printing, CSV download, voice typing and GPT switch on when the app runs on your own Vercel address.</p>' : ''}
   </div>`;
 }
 function jobCard(j) {
   const tot = totalsOf(j);
-  const sub = [j.addr, j.marla ? j.marla + ' marla' : '', dateStr(j.updated)].filter(Boolean).join(' · ');
+  const sub = [j.addr, j.marla ? j.marla + ' marla' : '', j.done ? 'finished ' + dateStr(j.done) : dateStr(j.updated), refOf(j)].filter(Boolean).join(' · ');
+  const tag = j.done ? '<span class="tag" style="background:var(--green);color:#fff">Finished</span>' : j.sample ? '<span class="tag">Sample</span>' : '';
   return `<article class="card job">
-    <div class="job-head"><div><h3>${esc(j.client)}</h3><p class="mute small">${esc(sub)}</p></div>${j.sample ? '<span class="tag">Sample</span>' : ''}</div>
+    <div class="job-head"><div><h3>${esc(j.client)}</h3><p class="mute small">${esc(sub)}</p></div>${tag}</div>
     <div class="stats">
       <div class="stat"><b>${j.rooms.length}</b><span>Rooms</span></div>
       <div class="stat"><b>${pointsOf(tot)}</b><span>Points</span></div>
@@ -830,7 +919,7 @@ function jobCard(j) {
     <div class="row wrap">
       <button type="button" class="btn primary" data-act="openJob" data-id="${j.id}">Open</button>
       <button type="button" class="btn" data-act="openReport" data-id="${j.id}">Report</button>
-      <button type="button" class="btn" data-act="editJob" data-id="${j.id}">Details</button>
+      ${j.done ? `<button type="button" class="btn" data-act="reopenJob" data-id="${j.id}">Reopen</button>` : `<button type="button" class="btn" data-act="editJob" data-id="${j.id}">Details</button>`}
       <button type="button" class="btn" data-act="dupJob" data-id="${j.id}">Copy</button>
       <button type="button" class="btn danger" data-act="delJob" data-id="${j.id}">Delete</button>
     </div>
@@ -895,10 +984,13 @@ function vSurvey() {
   const room = R(job);
   if (!room) return `<div class="stack"><div><h2>Start with a room</h2><p class="mute">Pick the room you are standing in. Choose Whole house if you only want one list.</p></div>${roomButtons()}</div>`;
   const cats = [['freq', 'Most used']].concat(CATS.map(c => [c.id, c.name]));
+  const np = (room.photos || []).length;
   return `<div class="stack">
+    ${doneNote(job)}
     <div class="rooms" id="rooms">${job.rooms.map(r => `<button type="button" class="chip${r.id === room.id ? ' on' : ''}" data-act="room" data-id="${r.id}">${esc(r.name)}<b>${qfmt(roomPcs(r))}</b></button>`).join('')}<button type="button" class="chip add" data-act="addRoom">Add room</button></div>
     <div class="roombar"><div><h2>${esc(room.name)}</h2><p class="mute small" id="roomMeta">${esc(roomMeta(room))}</p></div>
-      <div class="row"><button type="button" class="btn" data-act="quick">Quick add</button><button type="button" class="btn" data-act="roomMenu">Room options</button></div></div>
+      <div class="row wrap"><button type="button" class="btn" data-act="photos">${CAM_ICON}<span>Photos${np ? ' (' + np + ')' : ''}</span></button><button type="button" class="btn" data-act="quick">Quick add</button><button type="button" class="btn" data-act="roomMenu">Room options</button></div></div>
+    ${np ? `<div class="thumbs">${room.photos.map(p => thumbHTML(p, true)).join('')}</div>` : ''}
     <div id="inroom">${inRoomHTML(room)}</div>
     <input class="in" type="search" id="q" placeholder="Search item, for example 8+2 or tikki" value="${esc(ui.q)}" autocomplete="off" aria-label="Search item">
     <div class="cats" id="cats">${cats.map(([id, n]) => `<button type="button" class="cat${ui.cat === id && !ui.q ? ' on' : ''}" data-act="cat" data-cat="${id}"${id === 'freq' ? '' : ` style="--cat:var(--c-${id})"`}>${esc(n)}</button>`).join('')}</div>
@@ -960,6 +1052,33 @@ function sheetRoom() {
 function nextRoomName(job, type) {
   const t = TEMPLATES[type] || TEMPLATES.other, n = job.rooms.filter(r => r.type === type).length + 1;
   return n > 1 ? t.name + ' ' + n : t.name;
+}
+
+function sheetPhotos() {
+  const job = J(), room = R(job); if (!room) return;
+  const ps = room.photos || [];
+  openSheet('Photos: ' + room.name, `
+    <p class="mute small">Photograph the DB, the meter, a wall run or anything you need to remember. Photos stay on this phone with the job and print on the report when you choose "By room".</p>
+    ${job.done ? '' : `<div class="row wrap">
+      <label class="btn primary" for="ph_cam">${CAM_ICON}<span>Take photo</span></label><input id="ph_cam" data-photo-in type="file" accept="image/*" capture="environment" hidden>
+      <label class="btn" for="ph_pick">Choose from gallery</label><input id="ph_pick" data-photo-in type="file" accept="image/*" multiple hidden>
+    </div>`}
+    ${ps.length ? `<div class="photogrid">${ps.map(p => `<figure>${thumbHTML(p)}<figcaption class="row between"><span class="mute small">${dateStr(p.at)}</span>${job.done ? '' : `<button type="button" class="btn danger" data-act="photoDel" data-pid="${esc(p.id)}">Delete</button>`}</figcaption></figure>`).join('')}</div>`
+      : '<p class="note">No photos in this room yet.</p>'}`);
+}
+async function addPhotos(input) {
+  const job = J(), room = R(job), files = Array.from(input.files || []); input.value = '';
+  if (!room || !files.length) return;
+  if (job.done) { toast(DONE_MSG); return; }
+  toast('Saving ' + files.length + (files.length > 1 ? ' photos…' : ' photo…'));
+  let n = 0, err = '';
+  for (const f of files) {
+    if (!/^image\//.test(f.type)) continue;
+    try { const b = await shrink(f), id = 'p_' + uid(); await putPhoto(id, b); room.photos = room.photos || []; room.photos.push({ id, at: Date.now() }); n++; }
+    catch (e) { err = e && e.message || ''; }
+  }
+  touch(job); render(); sheetPhotos();
+  toast(n ? n + (n > 1 ? ' photos' : ' photo') + ' saved to ' + room.name + '.' : 'The photo could not be saved on this phone. ' + err);
 }
 
 /* quick add: typed, pasted or spoken list */
@@ -1036,6 +1155,68 @@ async function callAI(task, payload) {
     throw e;
   } finally { clearTimeout(timer); }
 }
+/* ---------- prices from the web ----------
+   The server searches the web (api/estimate.js, task "prices"). A rate you typed yourself is never replaced:
+   S.rateInfo[id].src is 'own' for typed rates and 'web' for looked-up ones. Older rates with no info count as your own. */
+const WEB_OLD_DAYS = 30, DAY = 864e5;
+const priceRun = { busy: false, wait: 0 };
+const isWeb = id => !!(S.rateInfo[id] && S.rateInfo[id].src === 'web' && num(S.rates[id]) > 0);
+function rateTagInner(id) {
+  if (!isWeb(id)) return '';
+  const info = S.rateInfo[id], old = Date.now() - info.at > WEB_OLD_DAYS * DAY, url = /^https?:\/\//i.test(info.url || '') ? info.url : '';
+  return `Web price${info.brand ? ', ' + esc(info.brand) : ''}, ${dateStr(info.at)}${old ? ' (more than a month old)' : ''}${url ? ` · <a href="${esc(url)}" target="_blank" rel="noopener">source</a>` : ''}`;
+}
+const rateTag = (job, id) => job && job.done ? '' : `<span class="src" id="rtag_${esc(id)}">${rateTagInner(id)}</span>`;
+async function fetchPrices(ids, opt) {
+  opt = opt || {};
+  const now = Date.now();
+  const want = ids.filter(id => {
+    if (!ITEM[id]) return false;
+    const r = num(S.rates[id]);
+    if (r > 0 && !isWeb(id)) return false;                                            // your own rate
+    if (r > 0 && !opt.refresh && now - S.rateInfo[id].at < WEB_OLD_DAYS * DAY) return false; // fresh web rate
+    return true;
+  });
+  if (!want.length) return { asked: 0, got: 0, err: '' };
+  want.forEach(id => { S.rateInfo[id] = Object.assign({}, S.rateInfo[id], { tried: now }); });
+  const chunks = []; for (let i = 0; i < want.length; i += 30) chunks.push(want.slice(i, i + 30));
+  const results = await Promise.allSettled(chunks.map(c => callAI('prices', { items: c.map(id => ({ id, name: ITEM[id].name, unit: ITEM[id].unit })), city: S.settings.city || '' })));
+  let got = 0, err = '';
+  results.forEach(r => {
+    if (r.status === 'rejected') { err = (r.reason && r.reason.message) || 'The price search did not work.'; return; }
+    (r.value.prices || []).forEach(p => {
+      if (!ITEM[p.id] || !(num(p.rate) > 0)) return;
+      if (num(S.rates[p.id]) > 0 && !isWeb(p.id)) return;   // you typed a rate while the search was running
+      S.rates[p.id] = num(p.rate); S.rateInfo[p.id] = { src: 'web', at: now, url: p.source || '', brand: p.brand || '' }; got++;
+    });
+  });
+  if (got) S.ratesAt = now;
+  save();
+  return { asked: want.length, got, err };
+}
+function priceStatus(t) { ui.priceMsg = t; const el = $('#priceStatus'); if (el) { el.textContent = t; el.hidden = !t; } }
+const priceDone = r => r.asked === 0 ? 'Every item already has a rate. Use "Update all web prices" to look them up again.'
+  : r.got ? r.got + ' of ' + r.asked + ' rates filled from the web. Check them before you send a report; you can change any rate.'
+  : (r.err || 'No web price was found for these items. Type the rates yourself.');
+function refreshRateCells() {
+  document.querySelectorAll('input[data-rate]').forEach(el => { if (el !== document.activeElement && !el.disabled) el.value = num(S.rates[el.dataset.rate]) || ''; });
+  document.querySelectorAll('[id^="rtag_"]').forEach(el => { el.innerHTML = rateTagInner(el.id.slice(5)); });
+  paintTotals();
+}
+/* Opening a report looks up items that have no rate at all, once a week at most, when GPT is switched on. */
+async function autoPrices() {
+  const job = J(); if (!job || job.done || job.cost.prices === false || priceRun.busy) return;
+  if (!ui.ai || ui.ai.state === 'checking') { if (++priceRun.wait < 15) setTimeout(autoPrices, 800); return; }
+  priceRun.wait = 0;
+  if (ui.ai.state !== 'on') return;
+  const tot = totalsOf(job);
+  const ids = Object.keys(tot).filter(id => ITEM[id] && !(num(S.rates[id]) > 0) && !(S.rateInfo[id] && S.rateInfo[id].tried > Date.now() - 7 * DAY));
+  if (!ids.length) return;
+  priceRun.busy = true; priceStatus('Looking up today’s prices for ' + ids.length + ' items that have no rate…');
+  const r = await fetchPrices(ids);
+  priceRun.busy = false; priceStatus(priceDone(r)); refreshRateCells();
+}
+
 function listFrom(total, why) {
   return ITEMS.filter(it => total[it.id]).map(it => ({ id: it.id, name: it.name, cat: it.cat, unit: it.unit, qty: total[it.id], why: (why && why[it.id]) || '' }));
 }
@@ -1046,7 +1227,7 @@ function runRules(job) {
 }
 function fromAI(res, base) {
   const list = (res.items || []).filter(x => num(x.qty) > 0).map(x => {
-    const it = x.id && ITEM[x.id];
+    const it = (x.id && ITEM[x.id]) || findItemByName(x.name);
     return it ? { id: it.id, name: it.name, cat: it.cat, unit: it.unit, qty: num(x.qty), why: x.reason || '' }
       : { id: null, name: String(x.name || 'Item'), cat: CATS.some(c => c.id === x.cat) ? x.cat : 'hw', unit: UNIT[x.unit] ? x.unit : 'pc', qty: num(x.qty), why: x.reason || '' };
   });
@@ -1061,6 +1242,7 @@ function fromAI(res, base) {
 }
 function loadHTML(L) {
   if (!L) return '';
+  if (!(L.demand > 0)) return '<p class="note">No power load counted yet. Count lights, fans, plugs, AC or power points to get the load, main breaker and main cable.</p>';
   const groups = Object.keys(L.groups || {}).filter(k => L.groups[k] > 0).map(k => k + ' ' + kw(L.groups[k] / 1000) + ' kW').join(', ');
   return `<div class="kpis">
     <div class="kpi" style="--k:var(--red)"><b>${kw(L.connected)} kW</b><span>Connected load</span></div>
@@ -1089,10 +1271,13 @@ function estHTML(job) {
     ${bullets('How this was worked out', r.notes, '')}
   </section>`;
 }
-function applyEstimate(replace) {
+/* An estimate always becomes the whole count of a job. It is never added on top of rooms already counted,
+   because that mixed two houses together and made the report quantities (pipe most of all) jump. */
+function applyEstimate() {
   const job = J(), r = job && job.est.res; if (!r) return;
-  if (replace) job.rooms = [];
-  const first = job.rooms.length;
+  (job.rooms || []).forEach(rm => dropPhotos(rm.photos));
+  job.rooms = [];
+  const first = 0;
   if (r.src === 'rules' && r.rooms) {
     r.rooms.forEach(x => job.rooms.push({ id: uid(), name: x.name, type: x.type, floor: '', notes: '', items: Object.assign({}, x.items) }));
   } else {
@@ -1109,6 +1294,7 @@ function vEstimate() {
   const nf = (label, key, ph) => `<label class="fld"><span>${label}</span><input id="est_${key}" data-est="${key}" type="number" inputmode="decimal" min="0" step="any" value="${esc(i[key])}"${ph ? ` placeholder="${ph}"` : ''}></label>`;
   const sel = (label, key, opts) => `<label class="fld"><span>${label}</span><select id="est_${key}" data-est="${key}">${opts.map(o => `<option value="${o[0]}"${String(i[key]) === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select></label>`;
   return `<div class="stack">
+    ${doneNote(job)}
     <div><h2>Estimate before the visit</h2><p class="mute">Enter what the client told you on the phone. You get a first list and the expected load, then correct it room by room on site.</p></div>
     <div class="row wrap"><span class="mute small">Typical double storey:</span>${Object.keys(PRESETS).map(k => `<button type="button" class="btn" data-act="preset" data-k="${k}">${k}</button>`).join('')}</div>
     <section class="card stack">
@@ -1135,9 +1321,11 @@ function vEstimate() {
 }
 
 /* ---------- Report ---------- */
+/* A finished job keeps the rates it was finished with, so changing your rate list later does not change an old report. */
+const rateOf = (job, id) => num(job && job.done && job.rates ? job.rates[id] : S.rates[id]);
 function costOf(job, tot) {
   let material = 0, unpriced = 0;
-  for (const id in tot) { if (!ITEM[id]) continue; const r = num(S.rates[id]); if (r > 0) material += r * tot[id]; else unpriced++; }
+  for (const id in tot) { if (!ITEM[id]) continue; const r = rateOf(job, id); if (r > 0) material += r * tot[id]; else unpriced++; }
   const c = job.cost, auto = pointsOf(tot), points = num(c.points) > 0 ? num(c.points) : auto, lr = num(c.rate);
   const labour = c.mode === 'point' ? points * lr : c.mode === 'sqft' ? num(job.area) * lr : c.mode === 'lump' ? lr : 0;
   const other = num(c.other), discount = num(c.discount);
@@ -1161,7 +1349,7 @@ function listText(job, d, withPrices) {
     const its = ITEMS.filter(it => it.cat === c.id && d.tot[it.id]); if (!its.length) return;
     L.push('*' + c.name + '*');
     its.forEach(it => {
-      const q = d.tot[it.id], r = num(S.rates[it.id]);
+      const q = d.tot[it.id], r = rateOf(job, it.id);
       L.push('- ' + it.name + ': ' + qfmt(q) + ' ' + unitOf(it) + (withPrices && r ? ' x Rs ' + qfmt(r) + ' = Rs ' + qfmt(Math.round(q * r)) : ''));
     });
     L.push('');
@@ -1182,17 +1370,19 @@ function listText(job, d, withPrices) {
 function waHref(phone, text) {
   let p = String(phone || '').replace(/\D/g, '');
   if (p.startsWith('00')) p = p.slice(2); else if (p.startsWith('0')) p = '92' + p.slice(1);
+  if (p.startsWith('920')) p = '92' + p.slice(3);   // "+92 0300 ..." typed with the 0 kept
   return 'https://wa.me/' + p + '?text=' + encodeURIComponent(text);
 }
-function shareHTML(job, d) {
-  const prices = job.cost.prices !== false;
-  return `<a class="btn primary" target="_blank" rel="noopener" href="${esc(waHref(job.phone, listText(job, d, prices)))}">WhatsApp to client</a>
-    <a class="btn" target="_blank" rel="noopener" href="${esc(waHref('', listText(job, d, false)))}">WhatsApp list to shop</a>
+/* The WhatsApp links get their text when they are tapped (A.waClient, A.waShop). Building it here and repainting
+   these buttons after every price change used to swallow the first tap. */
+function shareHTML() {
+  return `<a class="btn primary" target="_blank" rel="noopener" href="https://wa.me/" data-act="waClient">WhatsApp to client</a>
+    <a class="btn" target="_blank" rel="noopener" href="https://wa.me/" data-act="waShop">WhatsApp list to shop</a>
     <button type="button" class="btn" data-act="copyList">Copy list</button>
     ${FRAMED ? '' : '<button type="button" class="btn" data-act="print">Print or save PDF</button><button type="button" class="btn" data-act="csv">Download CSV</button>'}`;
 }
 function reviewHTML(rv) {
-  const miss = rv.missing.map((x, i) => `<div class="sugrow"><div><b>${esc(x.id && ITEM[x.id] ? ITEM[x.id].name : x.name)}</b><div class="mute small">${esc(x.reason || '')}</div></div>
+  const miss = rv.missing.map((x, i) => `<div class="sugrow"><div><b>${esc(x.id && ITEM[x.id] ? ITEM[x.id].name : (findItemByName(x.name) || x).name)}</b><div class="mute small">${esc(x.reason || '')}</div></div>
     <div class="row"><span class="q">${qfmt(num(x.qty))}</span><button type="button" class="btn" data-act="rvAdd" data-i="${i}">Add</button></div></div>`).join('');
   const bl = (t, a, cls) => (a || []).length ? `<div class="note ${cls}"><b>${t}</b><ul class="plain">${a.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : '';
   return `<div class="stack">${rv.summary ? `<p class="note">${esc(rv.summary)}</p>` : ''}${miss ? `<div>${miss}</div>` : ''}${bl('Check on site', rv.warnings, 'warn')}${bl('Tips', rv.tips, '')}</div>`;
@@ -1226,18 +1416,19 @@ function paperHTML(job, d) {
   let body;
   if (byRoom) {
     body = job.rooms.map(r => {
-      const its = ITEMS.filter(it => r.items[it.id]); if (!its.length) return '';
+      const its = ITEMS.filter(it => r.items[it.id]), ph = r.photos || []; if (!its.length && !ph.length) return '';
       return `<tr class="catrow"><td colspan="2">${esc(r.name)}${r.floor ? ', ' + esc(r.floor) : ''}</td></tr>`
         + its.map(it => `<tr><td>${esc(it.name)}</td>${qcell(r.items[it.id], it)}</tr>`).join('')
-        + (r.notes ? `<tr><td colspan="2" class="mute small">Note: ${esc(r.notes)}</td></tr>` : '');
+        + (r.notes ? `<tr><td colspan="2" class="mute small">Note: ${esc(r.notes)}</td></tr>` : '')
+        + (ph.length ? `<tr><td colspan="2"><div class="rphotos">${ph.map(thumbHTML).join('')}</div></td></tr>` : '');
     }).join('');
   } else {
     body = CATS.map(c => {
       const its = ITEMS.filter(it => it.cat === c.id && d.tot[it.id]); if (!its.length) return '';
       return `<tr class="catrow" style="--cat:var(--c-${c.id})"><td colspan="${cols}">${esc(c.name)}</td></tr>` + its.map(it => {
-        const r = num(S.rates[it.id]), q = d.tot[it.id];
-        return `<tr><td>${esc(it.name)}</td>${qcell(q, it)}${prices
-          ? `<td class="n"><input class="rate" id="rt_${it.id}" data-rate="${it.id}" type="number" inputmode="decimal" min="0" step="any" value="${r || ''}" placeholder="rate" aria-label="Rate for ${esc(it.name)}"></td><td class="n" id="amt_${it.id}">${r ? qfmt(Math.round(r * q)) : ''}</td>` : ''}</tr>`;
+        const r = rateOf(job, it.id), q = d.tot[it.id];
+        return `<tr><td>${esc(it.name)}${rateTag(job, it.id)}</td>${qcell(q, it)}${prices
+          ? `<td class="n"><input class="rate" id="rt_${it.id}" data-rate="${it.id}" type="number" inputmode="decimal" min="0" step="any" value="${r || ''}" placeholder="rate" aria-label="Rate for ${esc(it.name)}"${job.done ? ' disabled' : ''}></td><td class="n" id="amt_${it.id}">${r ? qfmt(Math.round(r * q)) : ''}</td>` : ''}</tr>`;
       }).join('');
     }).join('');
   }
@@ -1254,7 +1445,8 @@ function paperHTML(job, d) {
       ${job.addr ? `<div><span>Site</span>${esc(job.addr)}</div>` : ''}
       <div><span>Work</span>${esc(JOB_TYPES[job.type] || '')}</div>
       ${size ? `<div><span>Size</span>${esc(size)}</div>` : ''}
-      <div><span>Points</span>${d.cost.points}</div>
+      <div><span>Points</span><span id="ptsMeta" style="all:unset">${d.cost.points}</span></div>
+      ${job.done ? `<div><span>Finished</span>${dateStr(job.done)}</div>` : ''}
     </div>
     <div class="tblw"><table>
       <thead><tr><th>Item</th><th class="n">Qty</th>${cols === 4 ? '<th class="n">Rate</th><th class="n">Amount</th>' : ''}</tr></thead>
@@ -1275,6 +1467,7 @@ function vReport() {
   const ni = (label, key, ph) => `<label class="fld"><span>${label}</span><input id="c_${key}" data-cost="${key}" type="number" inputmode="decimal" min="0" step="any" value="${esc(c[key])}"${ph != null ? ` placeholder="${ph}"` : ''}></label>`;
   return `<div class="stack">
     <div class="noprint stack">
+      ${doneNote(job)}
       <div class="row wrap between"><h2>Report</h2>
         <div class="seg" role="group" aria-label="Report layout"><button type="button" class="${ui.mode === 'item' ? 'on' : ''}" data-act="mode" data-m="item">By item</button><button type="button" class="${ui.mode === 'room' ? 'on' : ''}" data-act="mode" data-m="room">By room</button></div></div>
       ${sugHTML(d)}
@@ -1288,8 +1481,12 @@ function vReport() {
         </div>
         ${c.mode === 'sqft' && !num(job.area) ? '<p class="note warn">Enter the covered area in the job details to charge by sq ft.</p>' : ''}
         <p class="note warn" id="unpriced"${d.cost.unpriced && prices ? '' : ' hidden'}>${unpricedText(d)}</p>
+        ${job.done ? '' : `<div class="row wrap"><button type="button" class="btn" data-act="jobPrices">Get today’s prices from the web</button></div>
+        <p class="note" id="priceStatus"${ui.priceMsg ? '' : ' hidden'}>${esc(ui.priceMsg || '')}</p>`}
       </section>
-      <div class="row wrap" id="shareRow">${shareHTML(job, d)}</div>
+      <div class="row wrap" id="shareRow">${shareHTML()}</div>
+      ${job.done ? '' : `<section class="card stack"><h3>Job done?</h3><p class="mute small">Mark it finished when the work is handed over. It moves to Finished jobs with this count, its photos and today's prices, and nothing new gets added to it by mistake.</p>
+        <div><button type="button" class="btn primary" data-act="finishJob">Mark job as finished</button></div></section>`}
       ${FRAMED ? '<p class="mute small">Print to PDF and CSV download appear once the app runs on your own Vercel address.</p>' : ''}
     </div>
     ${paperHTML(job, d)}
@@ -1299,15 +1496,15 @@ const unpricedText = d => d.cost.unpriced + (d.cost.unpriced === 1 ? ' item has'
 function paintTotals() {
   const job = J(); if (!job || tab !== 'report') return;
   const d = reportData(job), prices = job.cost.prices !== false;
-  for (const id in d.tot) { const el = document.getElementById('amt_' + id); if (el) { const r = num(S.rates[id]); el.textContent = r ? qfmt(Math.round(r * d.tot[id])) : ''; } }
+  for (const id in d.tot) { const el = document.getElementById('amt_' + id); if (el) { const r = rateOf(job, id); el.textContent = r ? qfmt(Math.round(r * d.tot[id])) : ''; } }
   const t = $('#totals'); if (t) t.innerHTML = totalsHTML(job, d);
-  const s = $('#shareRow'); if (s) s.innerHTML = shareHTML(job, d);
+  const p = $('#ptsMeta'); if (p) p.textContent = d.cost.points;
   const u = $('#unpriced'); if (u) { u.hidden = !(d.cost.unpriced && prices); u.textContent = unpricedText(d); }
 }
 function csvText(job) {
   const d = reportData(job), rows = [['Group', 'Item', 'Qty', 'Unit', 'Rate', 'Amount']];
   CATS.forEach(c => ITEMS.filter(it => it.cat === c.id && d.tot[it.id]).forEach(it => {
-    const r = num(S.rates[it.id]), q = d.tot[it.id];
+    const r = rateOf(job, it.id), q = d.tot[it.id];
     rows.push([c.name, it.name, q, unitOf(it), r || '', r ? Math.round(r * q) : '']);
   }));
   rows.push([], ['', 'Material', '', '', '', Math.round(d.cost.material)], ['', 'Labour', '', '', '', Math.round(d.cost.labour)], ['', 'Total', '', '', '', Math.round(d.cost.total)]);
@@ -1326,7 +1523,7 @@ function ratesTable() {
   const body = CATS.map(c => {
     const its = ITEMS.filter(it => it.cat === c.id && (!q || it.name.toLowerCase().includes(q) || (it.al || []).some(a => a.includes(q)))); if (!its.length) return '';
     return `<tr class="catrow" style="--cat:var(--c-${c.id})"><td colspan="3">${esc(c.name)}</td></tr>` + its.map(it =>
-      `<tr><td>${esc(it.name)}${it.custom ? ` <button type="button" class="btn danger" data-act="customDel" data-id="${it.id}">Remove</button>` : ''}</td><td class="mute small">for each ${esc(UNIT1[it.unit] || it.unit)}</td>
+      `<tr><td>${esc(it.name)}${it.custom ? ` <button type="button" class="btn danger" data-act="customDel" data-id="${it.id}">Remove</button>` : ''}${rateTag(null, it.id)}</td><td class="mute small">for each ${esc(UNIT1[it.unit] || it.unit)}</td>
        <td class="n"><input class="rate" id="r_${it.id}" data-rate="${it.id}" type="number" inputmode="decimal" min="0" step="any" value="${num(S.rates[it.id]) || ''}" placeholder="Rs" aria-label="Rate for ${esc(it.name)}"></td></tr>`).join('');
   }).join('');
   return body ? `<table><thead><tr><th>Item</th><th>Unit</th><th class="n">Your rate (Rs)</th></tr></thead><tbody>${body}</tbody></table>` : '<p class="mute">No item matches.</p>';
@@ -1335,6 +1532,13 @@ function vRates() {
   const n = Object.keys(S.rates).filter(id => ITEM[id] && num(S.rates[id]) > 0).length;
   return `<div class="stack">
     <div><h2>Your rates</h2><p class="mute">Type each rate once. It stays on this phone and is used in every report. ${n} of ${ITEMS.length} items have a rate${S.ratesAt ? ', last changed ' + dateStr(S.ratesAt) : ''}.</p></div>
+    <section class="card stack"><h3>Prices from the internet</h3>
+      <p class="mute small">Looks up today’s shop prices in Pakistan and fills them in. Each web price shows its date, brand and the page it came from. A rate you type yourself is never replaced. Reports also fill missing rates by themselves when you open them.</p>
+      <div class="grid2"><label class="fld"><span>Your city (for local prices)</span><input id="pc_city" value="${esc(S.settings.city)}" placeholder="Lahore"></label></div>
+      <div class="row wrap"><button type="button" class="btn primary" data-act="webPrices" data-mode="missing">Fill missing rates</button><button type="button" class="btn" data-act="webPrices" data-mode="refresh">Update all web prices</button></div>
+      <p class="note" id="priceStatus"${ui.priceMsg ? '' : ' hidden'}>${esc(ui.priceMsg || '')}</p>
+      ${aiStatusHTML()}
+    </section>
     <input class="in" type="search" id="rq" placeholder="Search item" value="${esc(ui.rq)}" autocomplete="off" aria-label="Search item">
     <div class="card tblw" id="ratesTbl">${ratesTable()}</div>
     <div><button type="button" class="btn" data-act="custom">Add your own item</button></div>
@@ -1374,13 +1578,18 @@ function sheetSettings() {
 function restoreFile(input) {
   const f = input.files && input.files[0]; if (!f) return;
   const rd = new FileReader();
-  rd.onload = () => {
-    try {
-      const s = JSON.parse(rd.result);
-      if (!s || !Array.isArray(s.jobs)) throw new Error('bad');
-      localStorage.setItem(KEY, JSON.stringify(s));
-      S = loadState(); buildCatalog(S.custom); closeSheet(); go('jobs'); toast('Backup restored.');
-    } catch (e) { toast('That file is not a PointBook backup.'); }
+  rd.onload = async () => {
+    let s;
+    try { s = JSON.parse(rd.result); if (!s || !Array.isArray(s.jobs)) throw new Error('bad'); }
+    catch (e) { toast('That file is not a PointBook backup.'); return; }
+    const photos = s.photos && typeof s.photos === 'object' ? s.photos : {}; delete s.photos;
+    let lost = 0;
+    for (const id in photos) {
+      try { await putPhoto(id, await (await fetch(photos[id])).blob()); } catch (e) { lost++; }
+    }
+    try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { toast('This phone has no room to restore that backup.'); return; }
+    S = loadState(); buildCatalog(S.custom); closeSheet(); go('jobs');
+    toast(lost ? 'Backup restored, but ' + lost + ' photo' + (lost > 1 ? 's' : '') + ' could not be saved.' : 'Backup restored.');
   };
   rd.readAsText(f);
 }
@@ -1395,7 +1604,23 @@ const A = {
 
   newJob: () => sheetJob(null),
   editJob: el => sheetJob(S.jobs.find(j => j.id === el.dataset.id)),
-  openJob: el => { S.cur = el.dataset.id; go('survey'); },
+  openJob: el => { S.cur = el.dataset.id; ui.review = null; go(S.jobs.find(j => j.id === S.cur && j.done) ? 'report' : 'survey'); },
+  finishJob: () => {
+    const job = J(); if (!job || job.done) return;
+    confirmSheet('Mark this job as finished?', '“' + job.client + '” moves to Finished jobs. Its count, photos and today’s rates are kept as they are, so later rate changes do not change this report. You can reopen it if you need to.', 'Mark as finished', () => {
+      const tot = totalsOf(job); job.rates = {};
+      for (const id in tot) { const r = num(S.rates[id]); if (r > 0) job.rates[id] = r; }
+      job.done = Date.now(); touch(job); go('jobs'); toast('Job finished and saved. Find it under Finished jobs.');
+    });
+  },
+  reopenJob: el => {
+    const job = S.jobs.find(j => j.id === el.dataset.id); if (!job) return;
+    confirmSheet('Reopen this job?', 'You can change the count again. Its report goes back to your current rate list instead of the rates it was finished with.', 'Reopen job', () => {
+      delete job.done; delete job.rates; S.cur = job.id; touch(job); go('survey');
+    });
+  },
+  waClient: el => { const job = J(); if (job) el.href = waHref(job.phone, listText(job, reportData(job), job.cost.prices !== false)); },
+  waShop: el => { const job = J(); if (job) el.href = waHref('', listText(job, reportData(job), false)); },
   openReport: el => { S.cur = el.dataset.id; go('report'); },
   saveJob: el => {
     const p = { client: $('#j_client').value.trim() || 'New job', phone: $('#j_phone').value.trim(), addr: $('#j_addr').value.trim(), marla: $('#j_marla').value, area: $('#j_area').value,
@@ -1408,12 +1633,19 @@ const A = {
     const src = S.jobs.find(j => j.id === el.dataset.id); if (!src) return;
     const j = JSON.parse(JSON.stringify(src));
     j.id = uid(); j.client = src.client + ' (copy)'; j.created = j.updated = Date.now(); delete j.sample;
-    j.rooms.forEach(r => { r.id = uid(); }); j.curRoom = j.rooms[0] ? j.rooms[0].id : null;
-    S.jobs.push(j); save(); render(); toast('Job copied.');
+    delete j.done; delete j.rates;
+    j.rooms.forEach(r => {
+      r.id = uid();
+      // each copy gets its own photos, so deleting one job never removes the other job's pictures
+      r.photos = (r.photos || []).map(p => { const nid = 'p_' + uid(); getPhoto(p.id).then(b => b && putPhoto(nid, b)).catch(() => {}); return { id: nid, at: p.at }; });
+    });
+    j.curRoom = j.rooms[0] ? j.rooms[0].id : null;
+    S.jobs.push(j); save(); render(); toast('Job copied as an open job.');
   },
   delJob: el => {
     const j = S.jobs.find(x => x.id === el.dataset.id); if (!j) return;
-    confirmSheet('Delete this job?', '“' + j.client + '” and its count will be removed from this phone.', 'Delete job', () => {
+    confirmSheet('Delete this job?', '“' + j.client + '”, its count and its photos will be removed from this phone. This cannot be undone.', 'Delete job', () => {
+      j.rooms.forEach(r => dropPhotos(r.photos));
       S.jobs = S.jobs.filter(x => x.id !== j.id); if (S.cur === j.id) S.cur = S.jobs[0] ? S.jobs[0].id : null; save(); render();
     });
   },
@@ -1447,7 +1679,8 @@ const A = {
   roomClear: () => { const job = J(), room = R(job); confirmSheet('Clear this room?', 'All counts in ' + room.name + ' go back to zero.', 'Clear counts', () => { room.items = {}; touch(job); render(); }); },
   roomDel: () => {
     const job = J(), room = R(job);
-    confirmSheet('Delete this room?', room.name + ' and its counts will be removed.', 'Delete room', () => {
+    confirmSheet('Delete this room?', room.name + ', its counts and its photos will be removed.', 'Delete room', () => {
+      dropPhotos(room.photos);
       job.rooms = job.rooms.filter(r => r.id !== room.id); job.curRoom = job.rooms[0] ? job.rooms[0].id : null; touch(job); render();
     });
   },
@@ -1474,6 +1707,30 @@ const A = {
     });
   },
 
+  webPrices: async el => {
+    if (priceRun.busy) return;
+    priceRun.busy = true; setBusy(el, 'Searching'); priceStatus('Searching the web for today’s prices. This can take up to a minute.');
+    const r = await fetchPrices(ITEMS.map(it => it.id), { refresh: el.dataset.mode === 'refresh' });
+    priceRun.busy = false; clearBusy(el); priceStatus(priceDone(r)); if (tab === 'rates') render();
+  },
+  jobPrices: async el => {
+    const job = J(); if (!job || priceRun.busy) return;
+    priceRun.busy = true; setBusy(el, 'Searching'); priceStatus('Searching the web for today’s prices of the items in this job. This can take up to a minute.');
+    const r = await fetchPrices(Object.keys(totalsOf(job)), { refresh: true });
+    priceRun.busy = false; clearBusy(el); priceStatus(priceDone(r)); refreshRateCells();
+  },
+  photos: () => sheetPhotos(),
+  photoView: el => {
+    const pid = el.dataset.pid, room = (J() || { rooms: [] }).rooms.find(r => (r.photos || []).some(p => p.id === pid));
+    const back = room && R(J()) && room.id === R(J()).id && tab === 'survey';
+    openSheet(room ? 'Photo: ' + room.name : 'Photo', `<img data-photo="${esc(pid)}" alt="Room photo" style="width:100%;border-radius:8px;background:var(--paper)">
+      ${back ? '<div><button type="button" class="btn" data-act="photos">Back to all photos</button></div>' : ''}`);
+  },
+  photoDel: el => {
+    const job = J(), room = R(job), pid = el.dataset.pid; if (!room) return;
+    room.photos = (room.photos || []).filter(p => p.id !== pid); dropPhotos([{ id: pid }]);
+    touch(job); render(); sheetPhotos(); toast('Photo deleted.');
+  },
   quick: () => sheetQuick(),
   qaRead: () => {
     const r = parseLocal($('#qa_text').value);
@@ -1485,7 +1742,10 @@ const A = {
     setBusy(el, 'Asking GPT');
     try {
       const res = await callAI('parse', { text: text.slice(0, 4000), catalog: catalogForAI() });
-      ui.parsed = { items: (res.items || []).filter(x => num(x.qty) > 0).map(x => ({ id: x.id && ITEM[x.id] ? x.id : null, name: x.id && ITEM[x.id] ? ITEM[x.id].name : String(x.name || 'Item'), cat: x.cat, unit: x.unit, qty: num(x.qty) })), unclear: res.unclear || [] };
+      ui.parsed = { items: (res.items || []).filter(x => num(x.qty) > 0).map(x => {
+        const it = (x.id && ITEM[x.id]) || findItemByName(x.name);
+        return { id: it ? it.id : null, name: it ? it.name : String(x.name || 'Item'), cat: x.cat, unit: x.unit, qty: num(x.qty) };
+      }), unclear: res.unclear || [] };
     } catch (e) { toast(e.message + ' Reading the list without GPT.'); const r = parseLocal(text); ui.parsed = { items: r.items.map(x => ({ id: x.id, name: ITEM[x.id].name, qty: x.qty })), unclear: r.unclear }; }
     clearBusy(el);
     const o = $('#qa_out'); if (o) o.innerHTML = parsedHTML();
@@ -1535,11 +1795,21 @@ const A = {
   },
   estUse: () => {
     const job = J(); if (!job || !job.est.res) return;
-    if (!Object.keys(totalsOf(job)).length) { applyEstimate(true); return; }
-    openSheet('This job already has a count', `<p>Add the estimate as extra rooms, or replace everything counted so far?</p>
-      <div class="row wrap"><button type="button" class="btn primary" data-act="estApply" data-mode="add">Add as extra rooms</button><button type="button" class="btn danger" data-act="estApply" data-mode="replace">Replace everything</button><button type="button" class="btn" data-act="close">Cancel</button></div>`);
+    if (!job.rooms.some(r => Object.keys(r.items).length || (r.photos || []).length)) { applyEstimate(); return; }
+    openSheet('This job already has a count', `<p>“${esc(job.client)}” already has items counted. Putting the estimate into it would mix two lists together.</p>
+      <p class="mute small">For a different house, start a new job. Replace only if this estimate is for this same house and you want to throw away the count.</p>
+      <div class="row wrap"><button type="button" class="btn primary" data-act="estApply" data-mode="newjob">Start a new job with this estimate</button><button type="button" class="btn danger" data-act="estApply" data-mode="replace">Replace the count in this job</button><button type="button" class="btn" data-act="close">Cancel</button></div>`);
   },
-  estApply: el => { closeSheet(); applyEstimate(el.dataset.mode === 'replace'); },
+  estApply: el => {
+    closeSheet();
+    if (el.dataset.mode !== 'newjob') { applyEstimate(); return; }
+    const src = J(), inp = src.est.inp || {};
+    const j = newJob({ client: 'New job', area: inp.area || '', floors: Math.max(1, Math.round(num(inp.floors)) || 1), type: src.type });
+    j.est = JSON.parse(JSON.stringify(src.est));
+    src.est = { inp: null, res: null };   // the estimate now belongs to the new job only
+    S.jobs.push(j); S.cur = j.id; ui.review = null;
+    applyEstimate(); sheetJob(j);
+  },
 
   mode: el => { ui.mode = el.dataset.m; render(); },
   sugAdd: el => { const job = J(), g = generalRoom(job), id = el.dataset.id; g.items[id] = num(g.items[id]) + num(el.dataset.q); touch(job); render(); },
@@ -1579,17 +1849,32 @@ const A = {
     s.demand = Math.min(100, Math.max(10, Math.round(num($('#s_demand').value)) || 60)); s.urdu = $('#s_urdu').checked;
     save(); closeSheet(); render(); toast('Settings saved.');
   },
-  backup: () => download('pointbook-backup-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(S), 'application/json'),
-  resetAll: () => confirmSheet('Erase everything?', 'All jobs, rates and your own items on this phone will be deleted. Download a backup first if you may need them.', 'Erase everything', () => {
+  backup: async el => {
+    setBusy(el, 'Packing');
+    const out = JSON.parse(JSON.stringify(S)); out.photos = {}; let missing = 0;
+    for (const j of S.jobs) for (const r of j.rooms) for (const p of (r.photos || [])) {
+      try { const b = await getPhoto(p.id); if (b) out.photos[p.id] = await blobToData(b); else missing++; } catch (e) { missing++; }
+    }
+    clearBusy(el);
+    download('pointbook-backup-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(out), 'application/json');
+    if (missing) toast(missing + ' photo' + (missing > 1 ? 's were' : ' was') + ' not found and left out of the backup.');
+  },
+  resetAll: () => confirmSheet('Erase everything?', 'All jobs, photos, rates and your own items on this phone will be deleted. Download a backup first if you may need them.', 'Erase everything', () => {
     try { localStorage.removeItem(KEY); } catch (e) {}
+    pstore('readwrite', st => st.clear()).catch(() => {});
     S = loadState(); buildCatalog(S.custom); ui.review = null; go('jobs');
   })
 };
 
 /* ---------- events ---------- */
+/* Things that change a job's count. A finished job refuses them until it is reopened. */
+const LOCKED = new Set(['inc', 'dec', 'qty', 'qsave', 'qstep', 'addRoom', 'mkRoom', 'roomMenu', 'roomSave', 'roomTpl', 'roomDup', 'roomClear', 'roomDel',
+  'quick', 'qaRead', 'qaAI', 'qaAdd', 'estRun', 'estAI', 'estUse', 'estApply', 'preset', 'sugAdd', 'sugAll', 'rvAdd', 'aiReview', 'photoDel', 'jobPrices']);
 document.addEventListener('click', e => {
   if (e.target.id === 'sheet') { closeSheet(); return; }
   const el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
+  const job = J();
+  if (LOCKED.has(el.dataset.act) && job && job.done) { e.preventDefault(); closeSheet(); toast(DONE_MSG); return; }
   const fn = A[el.dataset.act]; if (fn) fn(el, e);
 });
 document.addEventListener('keydown', e => {
@@ -1600,24 +1885,38 @@ document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'q') { ui.q = t.value; paintGrid(); document.querySelectorAll('#cats .cat').forEach(c => c.classList.toggle('on', !ui.q && c.dataset.cat === ui.cat)); }
   else if (t.id === 'rq') { ui.rq = t.value; $('#ratesTbl').innerHTML = ratesTable(); }
+  else if (t.id === 'jq') {
+    ui.jq = t.value; const pos = t.selectionStart; render();
+    const n = $('#jq'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} }
+  }
 });
 document.addEventListener('change', e => {
   const t = e.target, job = J();
   if (t.dataset.rate) {
-    const v = num(t.value); if (v > 0) S.rates[t.dataset.rate] = v; else delete S.rates[t.dataset.rate];
+    const id = t.dataset.rate, v = num(t.value);
+    if (v > 0) { S.rates[id] = v; S.rateInfo[id] = { src: 'own', at: Date.now() }; } else { delete S.rates[id]; delete S.rateInfo[id]; }
+    const tg = document.getElementById('rtag_' + id); if (tg) tg.innerHTML = '';
     S.ratesAt = Date.now(); save(); paintTotals();
   } else if (t.dataset.est && job) {
+    if (job.done) { toast(DONE_MSG); render(); return; }
     const k = t.dataset.est; estInp(job)[k] = t.type === 'checkbox' ? t.checked : t.value;
     if (k === 'area') job.area = t.value;
     if (k === 'floors' && num(t.value) >= 1) job.floors = Math.round(num(t.value));
     touch(job);
   } else if (t.dataset.cost && job) {
-    job.cost[t.dataset.cost] = t.type === 'checkbox' ? t.checked : t.value; touch(job); render();
-  } else if (t.id === 's_file') restoreFile(t);
+    if (job.done) { toast(DONE_MSG); render(); return; }
+    const k = t.dataset.cost; job.cost[k] = t.type === 'checkbox' ? t.checked : t.value; touch(job);
+    // Only the layout choices redraw the page. Typed amounts repaint the totals in place, so a tap on Copy or WhatsApp is not lost.
+    if (k === 'mode' || k === 'prices') render(); else paintTotals();
+  } else if (t.id === 'pc_city') { S.settings.city = t.value.trim(); save(); }
+  else if (t.id === 's_file') restoreFile(t);
+  else if (t.hasAttribute('data-photo-in')) addPhotos(t);
 });
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); ui.install = e; if (tab === 'jobs') render(); });
 
 render();
+// Ask the browser not to clear saved jobs and photos when the phone is short of space.
+try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
 if (!FRAMED && 'serviceWorker' in navigator && location.protocol === 'https:') { navigator.serviceWorker.register('sw.js').catch(() => {}); }
 </script>
 </body>
