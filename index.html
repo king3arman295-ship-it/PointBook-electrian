@@ -1186,7 +1186,7 @@ async function callAI(task, payload) {
     const r = await fetch('/api/estimate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal,
       body: JSON.stringify(Object.assign({ task, pin: S.settings.pin || '', lang: S.settings.aiLang || 'English' }, payload)) });
     let j = null; try { j = await r.json(); } catch (e) {}
-    if (!r.ok || !j) throw new Error((j && j.error) || 'GPT is not set up on this address yet.');
+    if (!r.ok || !j) { const er = new Error((j && j.error) || 'GPT is not set up on this address yet.'); er.limit = !!(j && j.limit) || r.status === 429; throw er; }
     return j;
   } catch (e) {
     if (e.name === 'AbortError') throw new Error('GPT took too long to answer.');
@@ -1217,11 +1217,13 @@ async function fetchPrices(ids, opt) {
     return true;
   });
   if (!want.length) return { asked: 0, got: 0, err: '' };
-  want.forEach(id => { S.rateInfo[id] = Object.assign({}, S.rateInfo[id], { tried: now }); });
-  // A web search per item is slow, so ask in small groups, two at a time: each request stays well inside the
-  // server's 60 second limit and the AI service's rate limit.
-  const chunks = []; for (let i = 0; i < want.length; i += 12) chunks.push(want.slice(i, i + 12));
-  let got = 0, err = '', done = 0, next = 0, fails = 0;
+  // Items count as "tried" (so a report does not search them again for a week) only once a search for them ran.
+  // Items skipped because the service's limit was reached are tried again next time.
+  const mark = c => c.forEach(id => { S.rateInfo[id] = Object.assign({}, S.rateInfo[id], { tried: now }); });
+  // A web search per item is slow and token-hungry, so ask in groups of 4, two at a time: each request stays well
+  // inside the server's 60 second limit (12 items took more than 50 s on Groq).
+  const chunks = []; for (let i = 0; i < want.length; i += 4) chunks.push(want.slice(i, i + 4));
+  let got = 0, err = '', done = 0, next = 0, fails = 0, limited = false;
   const take = r => {
     (r.prices || []).forEach(p => {
       if (!ITEM[p.id] || !(num(p.rate) > 0)) return;
@@ -1230,10 +1232,13 @@ async function fetchPrices(ids, opt) {
     });
   };
   const worker = async () => {
-    while (next < chunks.length && !(fails >= 2 && !got)) {   // two failures and nothing found: stop, do not spend more requests
+    while (next < chunks.length && !limited && !(fails >= 2 && !got)) {   // two failures and nothing found: stop, do not spend more requests
       const c = chunks[next++];
-      try { take(await callAI('prices', { items: c.map(id => ({ id, name: ITEM[id].name, unit: ITEM[id].unit })), city: S.settings.city || '' })); }
-      catch (e) { err = (e && e.message) || 'The price search did not work.'; fails++; }
+      try { take(await callAI('prices', { items: c.map(id => ({ id, name: ITEM[id].name, unit: ITEM[id].unit })), city: S.settings.city || '' })); mark(c); }
+      catch (e) {
+        err = (e && e.message) || 'The price search did not work.'; fails++;
+        if (e && e.limit) limited = true; else mark(c);   // at the service's limit every further request would fail too
+      }
       done++;
       if (opt.progress && done < chunks.length) opt.progress('Searching the web for prices: ' + done + ' of ' + chunks.length + ' groups done, ' + got + ' rates found so far…');
       if (got) save();
